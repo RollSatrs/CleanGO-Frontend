@@ -18,7 +18,7 @@ function options(role:"client"|"cleaner",status:string,action:Action,mode:string
  if(role==="cleaner")return [...(status==="arrived"&&!automaticWait?["client_absent","client_unreachable"]:[]),"unsafe","illness","equipment","wrong_address","other"];
  return ["quality","unsafe","other"];
 }
-async function compress(file:File):Promise<string>{
+export async function compressEvidencePhoto(file:File):Promise<string>{
  if(file.size>10*1024*1024||!file.type.startsWith("image/"))throw Error("Выберите изображение до 10 МБ");
  const url=URL.createObjectURL(file);
  try{
@@ -61,7 +61,7 @@ export default function OrderException({orderId,status,role,onDone,disabled=fals
  const noShow=["client_absent","client_unreachable"].includes(reason);
  const commentRequired=["other","damage_review","damage_partial","damage_full","arrival_unverified"].includes(reason)||mode==="quality";
  function open(next:Action,nextMode="normal"){if(lock.current)return;setAction(next);setMode(nextMode);setReason(nextMode==="quality"?"quality":nextMode==="arrival"?"arrival_unverified":nextMode==="damage"?"damage_review":(next==="replacement"||next==="cancel")&&status==="replacement_pending"?"changed_plans":"");setComment("");setPhotos([]);setError("");setNotice("");requestId.current=null;}
- async function addPhotos(files:File[]){if(lock.current||photoBusy)return;setPhotoBusy(true);setError("");try{if(files.length>3-photos.length)throw Error("Не более 3 фотографий");const items=await Promise.all(files.map(compress));setPhotos(v=>[...v,...items]);requestId.current=null;}catch(e){setError(e instanceof Error?e.message:"Ошибка фото");}finally{setPhotoBusy(false);}}
+ async function addPhotos(files:File[]){if(lock.current||photoBusy)return;setPhotoBusy(true);setError("");try{if(files.length>3-photos.length)throw Error("Не более 3 фотографий");const items=await Promise.all(files.map(compressEvidencePhoto));setPhotos(v=>[...v,...items]);requestId.current=null;}catch(e){setError(e instanceof Error?e.message:"Ошибка фото");}finally{setPhotoBusy(false);}}
  async function submit(next:Action){
    if(!token||lock.current||disabled)return;
    if(next!=="wait"&&(!reason||commentRequired&&!comment.trim())){setError("Укажите причину и при необходимости комментарий");return;}

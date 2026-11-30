@@ -1,0 +1,16 @@
+"use client";
+import {useEffect,useRef,useState} from "react";
+import {useAuth} from "@/components/providers/AuthProvider";
+import PhotoReport from "@/components/PhotoReport";
+import {compressEvidencePhoto} from "@/components/OrderException";
+type Claim={id:string|null;status?:string;reason?:string;submitted?:boolean};
+export default function DamageEvidence({orderId}:{orderId:string}){
+ const {token}=useAuth(),[claim,setClaim]=useState<Claim|null>(null),[comment,setComment]=useState(""),[photos,setPhotos]=useState<string[]>([]),[busy,setBusy]=useState(false),[photoBusy,setPhotoBusy]=useState(false),[error,setError]=useState("");
+ const lock=useRef(false);
+ const url="/api/backend/orders/"+encodeURIComponent(orderId)+"/damage-case";
+ useEffect(()=>{if(!token)return;let active=true;const load=async()=>{try{const res=await fetch(url,{headers:{Authorization:"Bearer "+token},cache:"no-store"});if(res.ok){const data=await res.json();if(active)setClaim(data);}}catch{/* retry on poll */}};void load();const timer=window.setInterval(()=>void load(),15000);return()=>{active=false;window.clearInterval(timer);};},[token,url]);
+ async function add(files:File[]){if(lock.current||photoBusy||files.length>3-photos.length)return;setPhotoBusy(true);setError("");try{const items=await Promise.all(files.map(compressEvidencePhoto));setPhotos(v=>[...v,...items]);}catch(e){setError(e instanceof Error?e.message:"Ошибка фото");}finally{setPhotoBusy(false);}}
+ async function submit(){if(!token||!claim?.id||!comment.trim()||lock.current||photoBusy)return;lock.current=true;setBusy(true);setError("");try{const res=await fetch(url,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({caseId:claim.id,comment,photos})});const data=await res.json().catch(()=>null);if(!res.ok)throw new Error(typeof data?.message==="string"?data.message:"Не удалось отправить");setClaim(v=>v?{...v,submitted:true}:v);setPhotos([]);setComment("");}catch(e){setError(e instanceof Error?e.message:"Ошибка соединения");}finally{lock.current=false;setBusy(false);}}
+ if(!claim?.id)return null;
+ return <div className="cg-card space-y-3 p-3"><h2 className="text-sm font-semibold">Претензия клиента по ущербу</h2><p className="text-xs cg-muted">{claim.status==="resolved"?"Рассмотрение завершено.":claim.submitted?"Ваше объяснение и доказательства переданы поддержке.": "Клиент сообщил о повреждении имущества. Опишите свою версию событий. Решение принимается после проверки, автоматических удержаний нет."}</p>{!claim.submitted&&claim.status!=="resolved"&&<><textarea className="cg-field w-full p-3 text-sm" rows={4} value={comment} maxLength={1000} disabled={busy} onChange={e=>setComment(e.target.value)} placeholder="Что произошло?"/><PhotoReport title="Ваши доказательства" maxPhotos={3} required={false} photos={photos} busy={photoBusy} disabled={busy||photoBusy} onAdd={f=>void add(f)} onRemove={i=>setPhotos(v=>v.filter((_,j)=>i!==j))}/><button type="button" disabled={busy||photoBusy||!comment.trim()} onClick={()=>void submit()} className="cg-primary min-h-11 w-full rounded-xl text-sm font-semibold disabled:opacity-50">{busy?"Отправляем…":"Передать объяснение"}</button></>}{error&&<p role="alert" className="text-xs text-red-700">{error}</p>}</div>;
+}
