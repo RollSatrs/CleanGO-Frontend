@@ -11,7 +11,7 @@ const reasons:Record<string,Reason>=Object.fromEntries([
 ].map(([id,label])=>[id,{id,label}]));
 function options(role:"client"|"cleaner",status:string,action:Action){
  if(action==="replacement")return status==="replacement_pending"?["changed_plans"]:["cleaner_delay","cleaner_unreachable","other"];
- if(action==="cancel")return ["changed_plans","wrong_address",...(status==="pending"||status==="replacement_pending"?[]:["cleaner_delay","cleaner_unreachable"]), "other"];
+ if(action==="cancel")return ["changed_plans","wrong_address",...(status==="pending"||status==="replacement_pending"?[]:["cleaner_delay","cleaner_unreachable","unsafe"]), "other"];
  if(role==="cleaner")return [...(status==="arrived"?["client_absent","client_unreachable"]:[]),"unsafe","illness","equipment","wrong_address","other"];
  return ["quality","unsafe","cleaner_delay","cleaner_unreachable","other"];
 }
@@ -36,7 +36,9 @@ export default function OrderException({orderId,status,role,onDone,disabled=fals
  const canCancel=role==="client"&&["pending","accepted","en_route","arrived","replacement_pending"].includes(status);
  const canReplace=role==="client"&&["accepted","en_route","replacement_pending"].includes(status);
  const canRelease=role==="cleaner"&&["accepted","en_route","arrived"].includes(status);
- const canIssue=["accepted","en_route","arrived","in_progress","pending_confirmation"].includes(status)||(role==="client"&&status==="completed");
+ const canIssue=status==="in_progress"||(role==="client"&&["pending_confirmation","completed"].includes(status));
+ const simpleDecision=status==="replacement_pending"&&(action==="cancel"||action==="replacement");
+ const evidenceAllowed=["in_progress","pending_confirmation","completed"].includes(status);
  const canWait=role==="cleaner"&&status==="arrived";
  useEffect(()=>{
    if(!canWait||!token)return;
@@ -47,7 +49,7 @@ export default function OrderException({orderId,status,role,onDone,disabled=fals
  },[canWait,token,orderId]);
  const left=waitStarted?Math.max(0,Math.ceil((Date.parse(waitStarted)+600000-now)/1000)):600;
  const noShow=["client_absent","client_unreachable"].includes(reason);
- function open(next:Action){if(lock.current)return;setAction(next);setReason(next==="replacement"&&status==="replacement_pending"?"changed_plans":"");setComment("");setPhotos([]);setError("");setNotice("");requestId.current=null;}
+ function open(next:Action){if(lock.current)return;setAction(next);setReason((next==="replacement"||next==="cancel")&&status==="replacement_pending"?"changed_plans":"");setComment("");setPhotos([]);setError("");setNotice("");requestId.current=null;}
  async function addPhotos(files:File[]){if(lock.current||photoBusy)return;setPhotoBusy(true);setError("");try{if(files.length>3-photos.length)throw Error("Не более 3 фотографий");const items=await Promise.all(files.map(compress));setPhotos(v=>[...v,...items]);requestId.current=null;}catch(e){setError(e instanceof Error?e.message:"Ошибка фото");}finally{setPhotoBusy(false);}}
  async function submit(next:Action){
    if(!token||lock.current||disabled)return;
@@ -66,18 +68,18 @@ export default function OrderException({orderId,status,role,onDone,disabled=fals
  }
  if(!canCancel&&!canReplace&&!canRelease&&!canIssue&&!canWait)return null;
  return <div className="cg-card space-y-2.5 p-3">
- <h2 className="flex items-center gap-2 text-sm font-semibold"><AlertCircle size={17} className="text-[#697174]"/> Помощь с заказом</h2>
+ <h2 className="flex items-center gap-2 text-sm font-semibold"><AlertCircle size={17} className="text-[#697174]"/> Действия с заказом</h2>
  {canWait&&<div className="rounded-xl bg-[#F4F5F2] p-3"><p className="flex items-center gap-2 text-xs font-semibold"><Clock3 size={15}/> Клиент не открывает дверь?</p>{waitStarted?<p className="mt-2 text-lg font-bold tabular-nums">{left>0?`${Math.floor(left/60)}:${String(left%60).padStart(2,"0")}`:"Время ожидания прошло"}</p>:<button type="button" disabled={busy||disabled} onClick={()=>void submit("wait")} className="cg-press mt-2 text-xs font-semibold text-[#137D79]">Начать ожидание · 10 мин</button>}<p className="mt-1 text-[11px] cg-muted">Таймер не устанавливает виновность автоматически. При опасности ждать не нужно.</p></div>}
  {!action&&<div className="space-y-2">{canReplace&&<button type="button" disabled={disabled||busy} onClick={()=>open("replacement")} className="cg-press cg-primary min-h-10 w-full rounded-xl text-xs font-semibold disabled:opacity-50">{status==="replacement_pending"?"Найти другого клинера":"Запросить замену"}</button>}
  {canCancel&&<button type="button" disabled={disabled||busy} onClick={()=>open("cancel")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-red-700 disabled:opacity-50">Отменить заказ</button>}
  {canRelease&&<button type="button" disabled={disabled||busy} onClick={()=>open("release")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-red-700 disabled:opacity-50">Отказаться от заказа</button>}
- {canIssue&&<button type="button" disabled={disabled||busy} onClick={()=>open("issue")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-[#137D79]">Сообщить о проблеме</button>}</div>}
+ {canIssue&&<button type="button" disabled={disabled||busy} onClick={()=>open("issue")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-[#137D79]">{status==="in_progress"?"Прекратить уборку":"Оспорить результат"}</button>}</div>}
  {action&&<div className="cg-order-enter space-y-3 rounded-xl border border-[#E6E7E4] p-3">
- <p className="text-sm font-bold">{action==="cancel"?"Отмена заказа":action==="replacement"?"Замена исполнителя":action==="release"?"Отказ от заказа":"Что произошло?"}</p>
- {action==="replacement"&&status==="replacement_pending"?<p className="text-xs cg-muted">Подтвердите повторный поиск. Адрес, площадь и цена сохранятся.</p>:<div className="space-y-1.5">{options(role,status,action).map(id=><label key={id} className="flex items-center gap-2 rounded-lg bg-[#F4F5F2] p-2 text-xs"><input type="radio" name={`reason-${orderId}`} checked={reason===id} disabled={busy} onChange={()=>{setReason(id);requestId.current=null;}} className="accent-[#137D79]"/>{reasons[id].label}</label>)}</div>}
- <textarea value={comment} disabled={busy} onChange={e=>{setComment(e.target.value);requestId.current=null;}} maxLength={1000} rows={3} placeholder={reason==="other"?"Уточните причину (обязательно)":"Комментарий (необязательно)"} className="cg-field w-full p-2.5 text-sm"/>
- {(action==="issue"||action==="release")&&<><p className="flex items-center gap-1.5 text-xs font-semibold"><Camera size={14}/> Фото по желанию · до 3</p><PhotoReport photos={photos} busy={photoBusy} disabled={busy||photoBusy||photos.length>=3} onAdd={files=>void addPhotos(files)} onRemove={i=>{if(!busy&&!photoBusy){setPhotos(v=>v.filter((_,j)=>j!==i));requestId.current=null;}}}/></>}
- <p className="text-[11px] leading-4 cg-muted">{action==="issue"?"Обращение сохраняется для рассмотрения. При незавершённом заказе обычные переходы приостанавливаются.":action==="release"?"Клиент сможет подтвердить замену или отменить заказ. При неявке создаётся спор.":"Действие изменит текущий статус заказа."} Денежные штрафы и выплаты не применяются автоматически.</p>
+ <p className="text-sm font-bold">{action==="cancel"?"Отмена заказа":action==="replacement"?"Замена исполнителя":action==="release"?"Отказ от заказа":status==="in_progress"?"Прекращение уборки":"Претензия к результату"}</p>
+ {simpleDecision?<p className="text-xs cg-muted">{action==="replacement"?"Подтвердите повторный поиск. Адрес, площадь и цена сохранятся.":"Исполнитель отказался. Подтвердите отмену без повторного указания причины."}</p>:<div className="space-y-1.5">{options(role,status,action).map(id=><label key={id} className="flex items-center gap-2 rounded-lg bg-[#F4F5F2] p-2 text-xs"><input type="radio" name={`reason-${orderId}`} checked={reason===id} disabled={busy} onChange={()=>{setReason(id);requestId.current=null;}} className="accent-[#137D79]"/>{reasons[id].label}</label>)}</div>}
+ {!simpleDecision&&<textarea value={comment} disabled={busy} onChange={e=>{setComment(e.target.value);requestId.current=null;}} maxLength={1000} rows={3} placeholder={reason==="other"?"Уточните причину (обязательно)":"Комментарий (необязательно)"} className="cg-field w-full p-2.5 text-sm"/>}
+ {action==="issue"&&evidenceAllowed&&<><p className="flex items-center gap-1.5 text-xs font-semibold"><Camera size={14}/> Фото по желанию · до 3</p><PhotoReport photos={photos} required={false} maxPhotos={3} title="Фотографии к обращению" busy={photoBusy} disabled={busy||photoBusy||photos.length>=3} onAdd={files=>void addPhotos(files)} onRemove={i=>{if(!busy&&!photoBusy){setPhotos(v=>v.filter((_,j)=>j!==i));requestId.current=null;}}}/></>}
+ <p className="text-[11px] leading-4 cg-muted">{action==="issue"?"Действие передаст ситуацию на рассмотрение. Незавершённая уборка будет приостановлена до решения поддержки.":action==="release"?"Клиент сможет подтвердить замену или отменить заказ. При неявке создаётся спор.":"Действие изменит текущий статус заказа."} Денежные штрафы и выплаты не применяются автоматически.</p>
  <div className="flex gap-2"><button type="button" disabled={busy||photoBusy||!reason||disabled||(noShow&&(!waitStarted||left>0))} onClick={()=>void submit(action)} className="cg-press cg-primary flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl text-xs font-semibold disabled:opacity-50">{busy&&<LoaderCircle size={15} className="cg-loading-spin"/>} Подтвердить</button><button type="button" disabled={busy||photoBusy} onClick={()=>{setAction(null);setError("");}} className="cg-press rounded-xl border px-3 text-xs">Назад</button></div>
  </div>}
  {error&&<p role="alert" className="text-xs text-red-700">{error}</p>}

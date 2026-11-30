@@ -353,7 +353,7 @@ export default function OrderTracking({ initialOrder, latitude, longitude }: {
   </>;
   const confirmationCard=order.status==="pending_confirmation"&&<div className="cg-card p-3.5">
     <div className="mb-2 flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">Результат уборки</h2>{!!order.completionPhotos?.length&&<span className="text-xs cg-muted">{order.completionPhotos.length} фото</span>}</div>
-    {order.completionPhotos?.length?<PhotoReport photos={order.completionPhotos}/>:<p className="text-xs leading-5 cg-muted">{order.inspectionMethod==="personal"?"Вы выбрали личную проверку. Фотографии необязательны.":"Фотографии пока недоступны."}</p>}
+    {order.completionPhotos?.length?<PhotoReport photos={order.completionPhotos}/>:<p className="text-xs leading-5 cg-muted">{order.inspectionMethod==="personal"?"Фотоотчёт по этому заказу недоступен.":"Фотографии пока недоступны."}</p>}
     <p className="mt-2 text-xs leading-5 cg-muted">Проверьте результат. Если есть проблема, сообщите о ней вместо подтверждения.</p>
   </div>;
   const detailHeader=<div className="flex items-center justify-between gap-2">

@@ -10,6 +10,8 @@ type Props = {
   busy?: boolean;
   disabled?: boolean;
   required?: boolean;
+  maxPhotos?: number;
+  title?: string;
 };
 
 function PhotoViewer({photos, startIndex, onClose}: {photos: readonly string[]; startIndex:number; onClose:()=>void}) {
@@ -54,16 +56,16 @@ function PhotoViewer({photos, startIndex, onClose}: {photos: readonly string[]; 
   );
 }
 
-export default function PhotoReport({photos,onAdd,onRemove,busy=false,disabled=false,required=true}:Props){
+export default function PhotoReport({photos,onAdd,onRemove,busy=false,disabled=false,required=true,maxPhotos=5,title="Фотоотчёт"}:Props){
   const [view,setView]=useState<number|null>(null);
   const input=useRef<HTMLInputElement>(null);
   const editable=Boolean(onAdd);
-  const remaining=5-photos.length;
+  const remaining=maxPhotos-photos.length;
   return (
     <div className="space-y-2">
       {editable&&<div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-[#15191D]">Фотоотчёт</p>
-        <span className="text-xs cg-muted tabular-nums">{photos.length} из 5 фото</span>
+        <p className="text-sm font-semibold text-[#15191D]">{title}</p>
+        <span className="text-xs cg-muted tabular-nums">{photos.length} из {maxPhotos} фото</span>
       </div>}
       {editable&&<input ref={input} type="file" accept="image/*" multiple hidden disabled={busy||disabled||remaining<=0} onChange={event=>{const files=Array.from(event.currentTarget.files??[]);event.currentTarget.value="";if(files.length)onAdd?.(files);}}/>}
       <div className="cg-photo-strip">

@@ -22,6 +22,7 @@ type Offer = {
   area: number;
   price: number;
   approximateArea: string | null;
+  distanceKm?: number | null;
   createdAt: string;
 };
 
@@ -207,7 +208,7 @@ export default function CleanerJobs() {
     if (!token || busyId) return;
     if (action === "complete") {
       const job=jobs.find(item=>item.id===orderId);
-      if(job?.inspectionMethod!=="personal" && (photoFiles[orderId]?.length??0)<3){setError("Клиент выбрал проверку по фото: загрузите 3–5 фотографий.");return;}
+      if((photoFiles[orderId]?.length??0)<3){setError("Загрузите 3–5 фотографий результата уборки.");return;}
       if(!window.confirm("Отправить результат клиенту? Вы сможете уйти, не ожидая подтверждения в приложении."))return;
     }
     if(sharingOrderId===orderId)setSharingOrderId(null);
@@ -296,8 +297,8 @@ export default function CleanerJobs() {
               <option value="transit">Общественный транспорт</option>
             </select>
           </label>}
-          {job.status==="in_progress"&&<><AppCard className="flex items-center gap-3"><div className="cg-soft grid h-10 w-10 shrink-0 place-items-center rounded-full"><Camera size={19}/></div><div><p className="text-sm font-semibold">{job.inspectionMethod==="personal"?"Личная проверка":"Проверка по фотографиям"}</p><p className="mt-1 text-xs cg-muted">{job.inspectionMethod==="personal"?"Фотографии по желанию":"Сделайте 3–5 снимков результата"}</p></div></AppCard><AppCard>
-            <PhotoReport photos={photoFiles[job.id]??[]} required={job.inspectionMethod!=="personal"}
+          {job.status==="in_progress"&&<><AppCard className="flex items-center gap-3"><div className="cg-soft grid h-10 w-10 shrink-0 place-items-center rounded-full"><Camera size={19}/></div><div><p className="text-sm font-semibold">{job.inspectionMethod==="personal"?"Личная проверка":"Проверка по фотографиям"}</p><p className="mt-1 text-xs cg-muted">Сделайте 3–5 снимков результата</p></div></AppCard><AppCard>
+            <PhotoReport photos={photoFiles[job.id]??[]} required={true}
               busy={photoBusy===job.id} disabled={busyId!==null||photoBusy!==null}
               onAdd={files=>void preparePhotos(job.id,files)}
               onRemove={index=>{
@@ -316,7 +317,7 @@ export default function CleanerJobs() {
           const expired = new Date(offer.expiresAt).getTime() <= Date.now();
           return (
             <AppCard key={offer.offerId} className="!p-2.5">
-              <div className="flex gap-3"><ServiceImage type={offer.cleaningType} className="min-h-[106px] w-[30%] shrink-0 rounded-[11px]" sizes="(max-width: 520px) 30vw, 150px" illustrative/><div className="min-w-0 flex-1 py-1"><span className="cg-soft rounded-full px-2 py-1 text-[10px] font-semibold">{expired?"Истекло":"Новый заказ"}</span><p className="mt-2 text-[19px] font-bold">{Number(offer.price).toLocaleString("ru-RU")} ₸</p><h2 className="mt-1 text-xs font-semibold">{typeLabels[offer.cleaningType]??offer.cleaningType} · {offer.area} м²</h2><p className="mt-1.5 flex items-start gap-1 text-[11px] cg-muted"><MapPin size={13} className="shrink-0"/>{offer.approximateArea||"Район уточняется"}</p><p className="mt-1 flex items-center gap-1 text-[11px] cg-muted"><CalendarDays size={13}/> До {new Date(offer.expiresAt).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"})}</p></div></div>
+              <div className="flex gap-3"><ServiceImage type={offer.cleaningType} className="min-h-[106px] w-[30%] shrink-0 rounded-[11px]" sizes="(max-width: 520px) 30vw, 150px" illustrative/><div className="min-w-0 flex-1 py-1"><span className="cg-soft rounded-full px-2 py-1 text-[10px] font-semibold">{expired?"Истекло":"Новый заказ"}</span><p className="mt-2 text-[19px] font-bold">{Number(offer.price).toLocaleString("ru-RU")} ₸</p><h2 className="mt-1 text-xs font-semibold">{typeLabels[offer.cleaningType]??offer.cleaningType} · {offer.area} м²</h2><p className="mt-1.5 flex items-start gap-1 text-[11px] cg-muted"><MapPin size={13} className="shrink-0"/>{offer.approximateArea||"Район уточняется"}</p>{offer.distanceKm!=null&&<p className="mt-1 text-xs font-semibold text-[#137D79]">Примерно {Number(offer.distanceKm).toLocaleString("ru-RU")} км по прямой</p>}<p className="mt-1 flex items-center gap-1 text-[11px] cg-muted"><CalendarDays size={13}/> До {new Date(offer.expiresAt).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"})}</p></div></div>
               <div className="mt-4 flex gap-2">
                 <button type="button" disabled={expired || busyId !== null} onClick={() => void respond(offer.orderId, "accept")}
                   className="cg-primary flex-1 rounded-[10px] px-3 py-2.5 text-xs font-semibold disabled:opacity-50">Принять</button>
