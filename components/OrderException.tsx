@@ -7,13 +7,16 @@ import PhotoReport from "@/components/PhotoReport";
 type Action="cancel"|"release"|"replacement"|"issue"|"wait";
 type Reason={id:string;label:string};
 const reasons:Record<string,Reason>=Object.fromEntries([
- ["changed_plans","Изменились планы"],["wrong_address","Неверный адрес"],["cleaner_delay","Клинер задерживается"],["cleaner_unreachable","Клинер не отвечает"],["client_absent","Клиент не открывает дверь"],["client_unreachable","Клиент не отвечает"],["unsafe","Небезопасные условия"],["illness","Плохое самочувствие"],["equipment","Проблема с оборудованием"],["quality","Проблема с качеством уборки"],["other","Другая причина"]
+ ["changed_plans","Изменились планы"],["wrong_address","Неверный адрес"],["cleaner_delay","Клинер задерживается"],["cleaner_unreachable","Клинер не отвечает"],["client_absent","Клиент не открывает дверь"],["client_unreachable","Клиент не отвечает"],["unsafe","Небезопасные условия"],["illness","Плохое самочувствие"],["equipment","Проблема с оборудованием"],["quality","Проблема с качеством уборки"],["damage_partial","Запрос частичного возврата"],["damage_full","Запрос полного возврата"],["damage_review","Рассмотреть возмещение ущерба"],["arrival_unverified","Не удаётся подтвердить прибытие"],["other","Другая причина"]
 ].map(([id,label])=>[id,{id,label}]));
-function options(role:"client"|"cleaner",status:string,action:Action){
+function options(role:"client"|"cleaner",status:string,action:Action,mode:string,automaticWait:boolean){
+ if(mode==="damage")return ["damage_review","damage_partial","damage_full"];
+ if(mode==="quality")return ["quality"];
+ if(mode==="arrival")return ["arrival_unverified"];
  if(action==="replacement")return status==="replacement_pending"?["changed_plans"]:["cleaner_delay","cleaner_unreachable","other"];
  if(action==="cancel")return ["changed_plans","wrong_address",...(status==="pending"||status==="replacement_pending"?[]:["cleaner_delay","cleaner_unreachable","unsafe"]), "other"];
- if(role==="cleaner")return [...(status==="arrived"?["client_absent","client_unreachable"]:[]),"unsafe","illness","equipment","wrong_address","other"];
- return ["quality","unsafe","cleaner_delay","cleaner_unreachable","other"];
+ if(role==="cleaner")return [...(status==="arrived"&&!automaticWait?["client_absent","client_unreachable"]:[]),"unsafe","illness","equipment","wrong_address","other"];
+ return ["quality","unsafe","other"];
 }
 async function compress(file:File):Promise<string>{
  if(file.size>10*1024*1024||!file.type.startsWith("image/"))throw Error("Выберите изображение до 10 МБ");
@@ -31,29 +34,37 @@ export default function OrderException({orderId,status,role,onDone,disabled=fals
  const {token}=useAuth();
  const [action,setAction]=useState<Action|null>(null),[reason,setReason]=useState(""),[comment,setComment]=useState(""),[photos,setPhotos]=useState<string[]>([]);
  const [busy,setBusy]=useState(false),[photoBusy,setPhotoBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
- const [waitStarted,setWaitStarted]=useState<string|null>(null),[now,setNow]=useState(0);
+ const [waitStarted,setWaitStarted]=useState<string|null>(null),[now,setNow]=useState(0),[offset,setOffset]=useState(0),[departureDeadline,setDepartureDeadline]=useState<string|null>(null),[verifiedAt,setVerifiedAt]=useState<string|null>(null),[mode,setMode]=useState("normal");
  const requestId=useRef<string|null>(null),lock=useRef(false);
  const canCancel=role==="client"&&["pending","accepted","en_route","arrived","replacement_pending"].includes(status);
  const canReplace=role==="client"&&["accepted","en_route","replacement_pending"].includes(status);
  const canRelease=role==="cleaner"&&["accepted","en_route","arrived"].includes(status);
  const canIssue=status==="in_progress"||(role==="client"&&["pending_confirmation","completed"].includes(status));
+ const canDamage=role==="client"&&["in_progress","pending_confirmation","completed"].includes(status);
+ const canQuality=role==="client"&&status==="pending_confirmation";
+ const canArrivalHelp=role==="cleaner"&&status==="en_route";
  const simpleDecision=status==="replacement_pending"&&(action==="cancel"||action==="replacement");
  const evidenceAllowed=["in_progress","pending_confirmation","completed"].includes(status);
  const canWait=role==="cleaner"&&status==="arrived";
  useEffect(()=>{
-   if(!canWait||!token)return;
+   if(!["accepted","arrived"].includes(status)||!token)return;
    let alive=true;setNow(Date.now());
-   const refresh=async()=>{try{const res=await fetch(`/api/backend/orders/${encodeURIComponent(orderId)}/exception`,{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});if(res.ok){const data=await res.json();if(alive)setWaitStarted(data.waitStartedAt??null);}}catch{/* preserve known timer */}};
-   void refresh();const timer=window.setInterval(()=>setNow(Date.now()),1000);
-   return()=>{alive=false;window.clearInterval(timer);};
- },[canWait,token,orderId]);
- const left=waitStarted?Math.max(0,Math.ceil((Date.parse(waitStarted)+600000-now)/1000)):600;
+   const refresh=async()=>{try{const res=await fetch("/api/backend/orders/"+encodeURIComponent(orderId)+"/exception",{headers:{Authorization:"Bearer "+token},cache:"no-store"});if(res.ok){const data=await res.json();if(alive){setWaitStarted(data.waitStartedAt??null);setDepartureDeadline(data.departureDeadline??null);setVerifiedAt(data.arrivalVerifiedAt??null);if(data.serverNow)setOffset(Date.parse(data.serverNow)-Date.now());}}}catch{/* preserve known timer */}};
+   void refresh();const timer=window.setInterval(()=>setNow(Date.now()),1000);const sync=window.setInterval(()=>void refresh(),5000);
+   return()=>{alive=false;window.clearInterval(timer);window.clearInterval(sync);};
+ },[status,token,orderId]);
+ const serverTime=now+offset;
+ const elapsed=waitStarted?Math.max(0,Math.floor((serverTime-Date.parse(waitStarted))/1000)):0;
+ const left=waitStarted?Math.max(0,600-elapsed):600;
+ const departureLeft=departureDeadline?Math.max(0,Math.ceil((Date.parse(departureDeadline)-serverTime)/1000)):null;
+ const fmtTime=(n:number)=>Math.floor(n/60)+":"+String(n%60).padStart(2,"0");
  const noShow=["client_absent","client_unreachable"].includes(reason);
- function open(next:Action){if(lock.current)return;setAction(next);setReason((next==="replacement"||next==="cancel")&&status==="replacement_pending"?"changed_plans":"");setComment("");setPhotos([]);setError("");setNotice("");requestId.current=null;}
+ const commentRequired=["other","damage_review","damage_partial","damage_full","arrival_unverified"].includes(reason)||mode==="quality";
+ function open(next:Action,nextMode="normal"){if(lock.current)return;setAction(next);setMode(nextMode);setReason(nextMode==="quality"?"quality":nextMode==="arrival"?"arrival_unverified":nextMode==="damage"?"damage_review":(next==="replacement"||next==="cancel")&&status==="replacement_pending"?"changed_plans":"");setComment("");setPhotos([]);setError("");setNotice("");requestId.current=null;}
  async function addPhotos(files:File[]){if(lock.current||photoBusy)return;setPhotoBusy(true);setError("");try{if(files.length>3-photos.length)throw Error("Не более 3 фотографий");const items=await Promise.all(files.map(compress));setPhotos(v=>[...v,...items]);requestId.current=null;}catch(e){setError(e instanceof Error?e.message:"Ошибка фото");}finally{setPhotoBusy(false);}}
  async function submit(next:Action){
    if(!token||lock.current||disabled)return;
-   if(next!=="wait"&&(!reason||reason==="other"&&!comment.trim())){setError("Укажите причину и при необходимости комментарий");return;}
+   if(next!=="wait"&&(!reason||commentRequired&&!comment.trim())){setError("Укажите причину и при необходимости комментарий");return;}
    if(next!=="wait"&&noShow&&(!waitStarted||left>0)){setError("Сначала дождитесь окончания 10 минут ожидания");return;}
    lock.current=true;setBusy(true);setError("");setNotice("");
    const id=next==="wait"?crypto.randomUUID():(requestId.current??=crypto.randomUUID());
@@ -66,21 +77,23 @@ export default function OrderException({orderId,status,role,onDone,disabled=fals
    }catch(e){setError(e instanceof Error?e.message:"Ошибка соединения. Повторите отправку.");}
    finally{lock.current=false;setBusy(false);}
  }
- if(!canCancel&&!canReplace&&!canRelease&&!canIssue&&!canWait)return null;
+ if(!canCancel&&!canReplace&&!canRelease&&!canIssue&&!canWait&&!canArrivalHelp)return null;
  return <div className="cg-card space-y-2.5 p-3">
  <h2 className="flex items-center gap-2 text-sm font-semibold"><AlertCircle size={17} className="text-[#697174]"/> Действия с заказом</h2>
- {canWait&&<div className="rounded-xl bg-[#F4F5F2] p-3"><p className="flex items-center gap-2 text-xs font-semibold"><Clock3 size={15}/> Клиент не открывает дверь?</p>{waitStarted?<p className="mt-2 text-lg font-bold tabular-nums">{left>0?`${Math.floor(left/60)}:${String(left%60).padStart(2,"0")}`:"Время ожидания прошло"}</p>:<button type="button" disabled={busy||disabled} onClick={()=>void submit("wait")} className="cg-press mt-2 text-xs font-semibold text-[#137D79]">Начать ожидание · 10 мин</button>}<p className="mt-1 text-[11px] cg-muted">Таймер не устанавливает виновность автоматически. При опасности ждать не нужно.</p></div>}
+ {status==="accepted"&&departureLeft!==null&&<div className="rounded-xl bg-[#F4F5F2] p-3"><p className="flex items-center gap-2 text-xs font-semibold"><Clock3 size={15}/> {role==="cleaner"?"Время до подтверждения выезда":"Ожидаем выезда клинера"}</p><p className="mt-2 text-2xl font-bold tabular-nums">{fmtTime(departureLeft)}</p><p className="mt-1 text-xs cg-muted">После истечения срока клиент сможет выбрать замену или бесплатную отмену.</p></div>}
+ {status==="arrived"&&verifiedAt&&<div className="rounded-xl bg-[#F4F5F2] p-3"><p className="flex items-center gap-2 text-xs font-semibold"><Clock3 size={15}/> {elapsed<600?"Бесплатное ожидание":"Ожидание после бесплатных 10 минут"}</p><p className="mt-2 text-2xl font-bold tabular-nums">{fmtTime(Math.min(elapsed,1800))} / 30:00</p><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#DDE2DF]"><div className="h-full bg-[#137D79]" style={{width:Math.min(100,elapsed/18)+"%"}}/></div><p className="mt-2 text-xs cg-muted">{elapsed>=1800?"Срок истёк. Ожидаем подтверждение отмены сервером.":elapsed<600?"До конца бесплатного ожидания: "+fmtTime(left):"Платное ожидание — только тестовая стадия, списаний нет."} Заказ отменится через 30 минут, если уборка не начнётся.</p></div>}
+ {canWait&&!verifiedAt&&<div className="rounded-xl bg-[#F4F5F2] p-3"><p className="text-xs font-semibold">Ожидание по старому заказу</p>{waitStarted?<p className="mt-2 text-lg font-bold tabular-nums">{left>0?fmtTime(left):"Время ожидания прошло"}</p>:<button type="button" disabled={busy||disabled} onClick={()=>void submit("wait")} className="cg-press mt-2 text-xs font-semibold text-[#137D79]">Начать ожидание · 10 мин</button>}<p className="mt-1 text-[11px] cg-muted">Автоматическая отмена применяется только к прибытию, подтверждённому новой проверкой GPS.</p></div>}
  {!action&&<div className="space-y-2">{canReplace&&<button type="button" disabled={disabled||busy} onClick={()=>open("replacement")} className="cg-press cg-primary min-h-10 w-full rounded-xl text-xs font-semibold disabled:opacity-50">{status==="replacement_pending"?"Найти другого клинера":"Запросить замену"}</button>}
  {canCancel&&<button type="button" disabled={disabled||busy} onClick={()=>open("cancel")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-red-700 disabled:opacity-50">Отменить заказ</button>}
  {canRelease&&<button type="button" disabled={disabled||busy} onClick={()=>open("release")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-red-700 disabled:opacity-50">Отказаться от заказа</button>}
- {canIssue&&<button type="button" disabled={disabled||busy} onClick={()=>open("issue")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-[#137D79]">{status==="in_progress"?"Прекратить уборку":"Оспорить результат"}</button>}</div>}
+ {canIssue&&(!canQuality)&&<button type="button" disabled={disabled||busy} onClick={()=>open("issue")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-[#137D79]">{status==="in_progress"?"Прекратить уборку":"Оспорить результат"}</button>}{canQuality&&<button type="button" disabled={disabled||busy} onClick={()=>open("issue","quality")} className="cg-press min-h-11 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-[#137D79]">Запросить устранение недостатков</button>}{canDamage&&<button type="button" disabled={disabled||busy} onClick={()=>open("issue","damage")} className="cg-press min-h-11 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-red-700">Повреждено имущество</button>}{canArrivalHelp&&<button type="button" disabled={disabled||busy} onClick={()=>open("issue","arrival")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-[#137D79]">Не удаётся подтвердить прибытие</button>}</div>}
  {action&&<div className="cg-order-enter space-y-3 rounded-xl border border-[#E6E7E4] p-3">
- <p className="text-sm font-bold">{action==="cancel"?"Отмена заказа":action==="replacement"?"Замена исполнителя":action==="release"?"Отказ от заказа":status==="in_progress"?"Прекращение уборки":"Претензия к результату"}</p>
- {simpleDecision?<p className="text-xs cg-muted">{action==="replacement"?"Подтвердите повторный поиск. Адрес, площадь и цена сохранятся.":"Исполнитель отказался. Подтвердите отмену без повторного указания причины."}</p>:<div className="space-y-1.5">{options(role,status,action).map(id=><label key={id} className="flex items-center gap-2 rounded-lg bg-[#F4F5F2] p-2 text-xs"><input type="radio" name={`reason-${orderId}`} checked={reason===id} disabled={busy} onChange={()=>{setReason(id);requestId.current=null;}} className="accent-[#137D79]"/>{reasons[id].label}</label>)}</div>}
- {!simpleDecision&&<textarea value={comment} disabled={busy} onChange={e=>{setComment(e.target.value);requestId.current=null;}} maxLength={1000} rows={3} placeholder={reason==="other"?"Уточните причину (обязательно)":"Комментарий (необязательно)"} className="cg-field w-full p-2.5 text-sm"/>}
+ <p className="text-sm font-bold">{action==="cancel"?"Отмена заказа":action==="replacement"?"Замена исполнителя":action==="release"?"Отказ от заказа":mode==="damage"?"Претензия по ущербу":mode==="quality"?"Устранение недостатков":mode==="arrival"?"Проблема с геолокацией":status==="in_progress"?"Прекращение уборки":"Претензия к результату"}</p>
+ {simpleDecision?<p className="text-xs cg-muted">{action==="replacement"?"Подтвердите повторный поиск. Адрес, площадь и цена сохранятся.":"Исполнитель отказался. Подтвердите отмену без повторного указания причины."}</p>:<div className="space-y-1.5">{options(role,status,action,mode,!!verifiedAt).map(id=><label key={id} className="flex items-center gap-2 rounded-lg bg-[#F4F5F2] p-2 text-xs"><input type="radio" name={`reason-${orderId}`} checked={reason===id} disabled={busy} onChange={()=>{setReason(id);requestId.current=null;}} className="accent-[#137D79]"/>{reasons[id].label}</label>)}</div>}
+ {!simpleDecision&&<textarea value={comment} disabled={busy} onChange={e=>{setComment(e.target.value);requestId.current=null;}} maxLength={1000} rows={3} placeholder={commentRequired?"Опишите обстоятельства (обязательно)":"Комментарий (необязательно)"} className="cg-field w-full p-2.5 text-sm"/>}
  {action==="issue"&&evidenceAllowed&&<><p className="flex items-center gap-1.5 text-xs font-semibold"><Camera size={14}/> Фото по желанию · до 3</p><PhotoReport photos={photos} required={false} maxPhotos={3} title="Фотографии к обращению" busy={photoBusy} disabled={busy||photoBusy||photos.length>=3} onAdd={files=>void addPhotos(files)} onRemove={i=>{if(!busy&&!photoBusy){setPhotos(v=>v.filter((_,j)=>j!==i));requestId.current=null;}}}/></>}
- <p className="text-[11px] leading-4 cg-muted">{action==="issue"?"Действие передаст ситуацию на рассмотрение. Незавершённая уборка будет приостановлена до решения поддержки.":action==="release"?"Клиент сможет подтвердить замену или отменить заказ. При неявке создаётся спор.":"Действие изменит текущий статус заказа."} Денежные штрафы и выплаты не применяются автоматически.</p>
- <div className="flex gap-2"><button type="button" disabled={busy||photoBusy||!reason||disabled||(noShow&&(!waitStarted||left>0))} onClick={()=>void submit(action)} className="cg-press cg-primary flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl text-xs font-semibold disabled:opacity-50">{busy&&<LoaderCircle size={15} className="cg-loading-spin"/>} Подтвердить</button><button type="button" disabled={busy||photoBusy} onClick={()=>{setAction(null);setError("");}} className="cg-press rounded-xl border px-3 text-xs">Назад</button></div>
+ <p className="text-[11px] leading-4 cg-muted">{mode==="damage"?"Поддержка проверит доказательства и основания возврата или возмещения. Реальные возвраты пока не подключены.":mode==="quality"?"Поддержка согласует доработку с клинером. Повторной оплаты нет; после доработки потребуется новый фотоотчёт.":action==="issue"?"Действие передаст ситуацию на рассмотрение. Незавершённая уборка будет приостановлена до решения поддержки.":action==="release"?"Клиент сможет подтвердить замену или отменить заказ. При неявке создаётся спор.":"Действие изменит текущий статус заказа."} Денежные штрафы и выплаты не применяются автоматически.</p>
+ <div className="flex gap-2"><button type="button" disabled={busy||photoBusy||!reason||(commentRequired&&!comment.trim())||disabled||(noShow&&(!waitStarted||left>0))} onClick={()=>void submit(action)} className="cg-press cg-primary flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl text-xs font-semibold disabled:opacity-50">{busy&&<LoaderCircle size={15} className="cg-loading-spin"/>} Подтвердить</button><button type="button" disabled={busy||photoBusy} onClick={()=>{setAction(null);setError("");}} className="cg-press rounded-xl border px-3 text-xs">Назад</button></div>
  </div>}
  {error&&<p role="alert" className="text-xs text-red-700">{error}</p>}
  {notice&&<p role="status" className="flex items-center gap-1 text-xs text-[#137D79]"><CheckCircle2 size={14}/>{notice}</p>}

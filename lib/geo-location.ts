@@ -1,11 +1,12 @@
-export type Coordinates = { latitude: number; longitude: number };
+export type Coordinates = { latitude: number; longitude: number; accuracy?: number; capturedAt?: number };
+export type ArrivalPosition={latitude:number;longitude:number;accuracy:number;capturedAt:number};
 
 type LocationManager = {
   isInited: boolean;
   isLocationAvailable: boolean;
   isAccessGranted?: boolean;
   init: (callback: () => void) => void;
-  getLocation: (callback: (data: Coordinates | null) => void) => void;
+  getLocation: (callback: (data: (Coordinates & {horizontal_accuracy?:number|null}) | null) => void) => void;
   openSettings: () => void;
 };
 
@@ -26,11 +27,11 @@ function valid(coords: Coordinates): boolean {
 function telegramPosition(manager: LocationManager): Promise<Coordinates> {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const finish = (coords: Coordinates | null, reason?: string) => {
+    const finish = (coords: (Coordinates & {horizontal_accuracy?:number|null}) | null, reason?: string) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (coords && valid(coords)) resolve({ latitude: coords.latitude, longitude: coords.longitude });
+      if (coords && valid(coords)) resolve({ latitude: coords.latitude, longitude: coords.longitude, accuracy:coords.horizontal_accuracy??undefined,capturedAt:Date.now() });
       else reject(new Error(reason ?? "Telegram не предоставил координаты. Проверьте разрешения CleanGo."));
     };
     const timer = setTimeout(() => finish(null, "Telegram не ответил на запрос геолокации"), 16000);
@@ -44,13 +45,13 @@ function telegramPosition(manager: LocationManager): Promise<Coordinates> {
   });
 }
 
-function browserPosition(): Promise<Coordinates> {
+function browserPosition(highAccuracy=false): Promise<Coordinates> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error("Браузер не поддерживает геолокацию"));
     navigator.geolocation.getCurrentPosition(
-      position => resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
+      position => resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude,accuracy:position.coords.accuracy,capturedAt:position.timestamp }),
       reject,
-      { enableHighAccuracy: false, timeout: 15000, maximumAge: 0 },
+      { enableHighAccuracy: highAccuracy, timeout: 15000, maximumAge: 0 },
     );
   });
 }
@@ -91,4 +92,18 @@ export async function requestGrantedCleanGoLocation():Promise<Coordinates>{
     if(permission.state==="granted")return browserPosition();
   }
   throw new Error("Для автообновления подтвердите доступ к геопозиции вручную.");
+}
+
+/** Only a fresh, sufficiently accurate fix may unlock arrival. No background tracking. */
+export async function requestArrivalPosition():Promise<ArrivalPosition>{
+ const good=(p:Coordinates):p is ArrivalPosition=>valid(p)&&typeof p.accuracy==="number"&&Number.isFinite(p.accuracy)&&p.accuracy>0&&p.accuracy<=75&&typeof p.capturedAt==="number"&&Date.now()-p.capturedAt<=30000&&p.capturedAt<=Date.now()+5000;
+ const manager=getTelegramLocationManager();
+ if(manager){try{const p=await telegramPosition(manager);if(good(p))return p;}catch{/* fallback */}}
+ try{const p=await browserPosition(true);if(good(p))return p;}catch{/* clear actionable message below */}
+ throw new Error("Не удалось получить точную геопозицию. Разрешите точное местоположение и повторите проверку рядом с адресом.");
+}
+export function arrivalDistance(p:ArrivalPosition,lat:number,lon:number){
+ const rad=Math.PI/180;
+ const h=Math.sin((p.latitude-lat)*rad/2)**2+Math.cos(p.latitude*rad)*Math.cos(lat*rad)*Math.sin((p.longitude-lon)*rad/2)**2;
+ return 6371000*2*Math.asin(Math.sqrt(Math.max(0,Math.min(1,h))));
 }
