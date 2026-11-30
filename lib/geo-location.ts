@@ -1,4 +1,6 @@
-export type Coordinates = { latitude: number; longitude: number; accuracy?: number; capturedAt?: number };
+export type Coordinates = { latitude: number; longitude: number };
+type PositionFix=Coordinates & {accuracy?:number;capturedAt?:number};
+function coordinatesOnly({latitude,longitude}:Coordinates):Coordinates{return {latitude,longitude};}
 export type ArrivalPosition={latitude:number;longitude:number;accuracy:number;capturedAt:number};
 
 type LocationManager = {
@@ -24,7 +26,7 @@ function valid(coords: Coordinates): boolean {
     && Math.abs(coords.latitude) <= 90 && Math.abs(coords.longitude) <= 180;
 }
 
-function telegramPosition(manager: LocationManager): Promise<Coordinates> {
+function telegramPosition(manager: LocationManager): Promise<PositionFix> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (coords: (Coordinates & {horizontal_accuracy?:number|null}) | null, reason?: string) => {
@@ -45,7 +47,7 @@ function telegramPosition(manager: LocationManager): Promise<Coordinates> {
   });
 }
 
-function browserPosition(highAccuracy=false): Promise<Coordinates> {
+function browserPosition(highAccuracy=false): Promise<PositionFix> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error("Браузер не поддерживает геолокацию"));
     navigator.geolocation.getCurrentPosition(
@@ -60,13 +62,13 @@ export async function requestCleanGoLocation(): Promise<Coordinates> {
   const manager = getTelegramLocationManager();
   let telegramError = "";
   if (manager) {
-    try { return await telegramPosition(manager); }
+    try { return coordinatesOnly(await telegramPosition(manager)); }
     catch (error) { telegramError = error instanceof Error ? error.message : "Ошибка геолокации Telegram"; }
   }
   try {
     const coords = await browserPosition();
     if (!valid(coords)) throw new Error("Получены некорректные координаты");
-    return coords;
+    return coordinatesOnly(coords);
   } catch (error) {
     const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
     const browserError = code === 1 ? "Браузер отклонил запрос геолокации."
@@ -85,18 +87,18 @@ export async function requestGrantedCleanGoLocation():Promise<Coordinates>{
       const timer=setTimeout(()=>reject(new Error("Не удалось проверить разрешение Telegram")),5000);
       try{manager.init(()=>{clearTimeout(timer);resolve();});}catch(e){clearTimeout(timer);reject(e);}
     });
-    if(manager.isLocationAvailable&&manager.isAccessGranted)return telegramPosition(manager);
+    if(manager.isLocationAvailable&&manager.isAccessGranted)return coordinatesOnly(await telegramPosition(manager));
   }
   if(navigator.permissions&&navigator.geolocation){
     const permission=await navigator.permissions.query({name:"geolocation"});
-    if(permission.state==="granted")return browserPosition();
+    if(permission.state==="granted")return coordinatesOnly(await browserPosition());
   }
   throw new Error("Для автообновления подтвердите доступ к геопозиции вручную.");
 }
 
 /** Only a fresh, sufficiently accurate fix may unlock arrival. No background tracking. */
 export async function requestArrivalPosition():Promise<ArrivalPosition>{
- const good=(p:Coordinates):p is ArrivalPosition=>valid(p)&&typeof p.accuracy==="number"&&Number.isFinite(p.accuracy)&&p.accuracy>0&&p.accuracy<=75&&typeof p.capturedAt==="number"&&Date.now()-p.capturedAt<=30000&&p.capturedAt<=Date.now()+5000;
+ const good=(p:PositionFix):p is ArrivalPosition=>valid(p)&&typeof p.accuracy==="number"&&Number.isFinite(p.accuracy)&&p.accuracy>0&&p.accuracy<=75&&typeof p.capturedAt==="number"&&Date.now()-p.capturedAt<=30000&&p.capturedAt<=Date.now()+5000;
  const manager=getTelegramLocationManager();
  if(manager){try{const p=await telegramPosition(manager);if(good(p))return p;}catch{/* fallback */}}
  try{const p=await browserPosition(true);if(good(p))return p;}catch{/* clear actionable message below */}

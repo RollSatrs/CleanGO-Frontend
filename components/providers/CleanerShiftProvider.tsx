@@ -56,7 +56,7 @@ function Session({children,token,userId}:{children:ReactNode;token:string|null;u
    await operation(async()=>{
      const coords=await requestCleanGoLocation();
      if(!mounted.current)return;
-     const data=await request("profile",{...prefs,isAvailable:true,availabilityHours:hours,...coords});
+     const data=await request("profile",{...prefs,isAvailable:true,availabilityHours:hours,latitude:coords.latitude,longitude:coords.longitude});
      if(mounted.current){update(data);remember(data.availableUntil);setGeoError("");lastAttempt.current=Date.now();}
    });
  }
@@ -74,7 +74,7 @@ function Session({children,token,userId}:{children:ReactNode;token:string|null;u
    try{
      const coords=await (manual?requestCleanGoLocation():requestGrantedCleanGoLocation());
      if(!mounted.current||v!==version.current||document.visibilityState!=="visible"||latest.current?.availableUntil!==expiry)return;
-     const data=await request("location",{...coords,availableUntil:expiry});
+     const data=await request("location",{latitude:coords.latitude,longitude:coords.longitude,availableUntil:expiry});
      if(mounted.current&&v===version.current){update(data);setGeoError("");if(manual)remember(data.availableUntil);}
    }catch(e){if(mounted.current&&v===version.current)setGeoError(e instanceof Error?e.message:"Не удалось обновить геопозицию");}
    finally{gpsLock.current=false;if(mounted.current)setGeoBusy(false);}
