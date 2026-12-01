@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {createPortal} from "react-dom";
 import {AlertCircle,Clock3,LoaderCircle,Camera,CheckCircle2} from "lucide-react";
 import {useAuth} from "@/components/providers/AuthProvider";
 import PhotoReport from "@/components/PhotoReport";
@@ -32,9 +33,10 @@ export async function compressEvidencePhoto(file:File):Promise<string>{
  throw Error("Фото слишком большое");
  }finally{URL.revokeObjectURL(url);}
 }
-export default function OrderException({orderId,status,role,onDone,disabled=false}:{orderId:string;status:string;role:"client"|"cleaner";onDone:()=>void|Promise<void>;disabled?:boolean}){
+export default function OrderException({orderId,status,role,onDone,disabled=false,reviewIssueFooter,onReviewIssueOpenChange}:{orderId:string;status:string;role:"client"|"cleaner";onDone:()=>void|Promise<void>;disabled?:boolean;reviewIssueFooter?:HTMLElement|null;onReviewIssueOpenChange?:(open:boolean)=>void}){
  const {token}=useAuth();
  const [action,setAction]=useState<Action|null>(null),[reason,setReason]=useState(""),[comment,setComment]=useState(""),[photos,setPhotos]=useState<string[]>([]);
+ const [submitted,setSubmitted]=useState(false);
  const [busy,setBusy]=useState(false),[photoBusy,setPhotoBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [waitStarted,setWaitStarted]=useState<string|null>(null),[now,setNow]=useState(0),[offset,setOffset]=useState(0),[departureDeadline,setDepartureDeadline]=useState<string|null>(null),[verifiedAt,setVerifiedAt]=useState<string|null>(null),[mode,setMode]=useState("normal"),[metAt,setMetAt]=useState<string|null>(null);
  const requestId=useRef<string|null>(null),lock=useRef(false);
@@ -46,6 +48,7 @@ export default function OrderException({orderId,status,role,onDone,disabled=fals
  const canAccess=role==="cleaner"&&status==="arrived"&&!!metAt;
  const canDamage=role==="client"&&["in_progress","pending_confirmation","completed"].includes(status);
  const canQuality=role==="client"&&status==="pending_confirmation";
+ const externalReviewIssue=canQuality&&action==="issue"&&!!onReviewIssueOpenChange;
  const canArrivalHelp=role==="cleaner"&&status==="en_route";
  const simpleDecision=status==="replacement_pending"&&(action==="cancel"||action==="replacement");
  const evidenceAllowed=["in_progress","pending_confirmation","completed"].includes(status);
@@ -64,10 +67,10 @@ export default function OrderException({orderId,status,role,onDone,disabled=fals
  const fmtTime=(n:number)=>Math.floor(n/60)+":"+String(n%60).padStart(2,"0");
  const noShow=["client_absent","client_unreachable"].includes(reason);
  const commentRequired=["other","damage_review","damage_partial","damage_full","arrival_unverified","access_disputed"].includes(reason)||mode==="quality"||mode==="safety";
- function open(next:Action,nextMode="normal"){if(lock.current)return;setAction(next);setMode(nextMode);setReason(nextMode==="quality"?"quality":nextMode==="arrival"?"arrival_unverified":nextMode==="access"?"access_disputed":nextMode==="safety"?"unsafe":nextMode==="damage"?"damage_review":(next==="replacement"||next==="cancel")&&status==="replacement_pending"?"changed_plans":"");setComment("");setPhotos([]);setError("");setNotice("");requestId.current=null;}
+ function open(next:Action,nextMode="normal"){if(lock.current||disabled)return;setSubmitted(false);if(canQuality)onReviewIssueOpenChange?.(next==="issue");setAction(next);setMode(nextMode);setReason(nextMode==="quality"?"quality":nextMode==="arrival"?"arrival_unverified":nextMode==="access"?"access_disputed":nextMode==="safety"?"unsafe":nextMode==="damage"?"damage_review":(next==="replacement"||next==="cancel")&&status==="replacement_pending"?"changed_plans":"");setComment("");setPhotos([]);setError("");setNotice("");requestId.current=null;}
  async function addPhotos(files:File[]){if(lock.current||photoBusy)return;setPhotoBusy(true);setError("");try{if(files.length>3-photos.length)throw Error("Не более 3 фотографий");const items=await Promise.all(files.map(compressEvidencePhoto));setPhotos(v=>[...v,...items]);requestId.current=null;}catch(e){setError(e instanceof Error?e.message:"Ошибка фото");}finally{setPhotoBusy(false);}}
  async function submit(next:Action){
-   if(!token||lock.current||disabled)return;
+   if(!token||lock.current||disabled||photoBusy||submitted)return;
    if(next!=="wait"&&(!reason||commentRequired&&!comment.trim())){setError("Укажите причину и при необходимости комментарий");return;}
    if(next!=="wait"&&noShow&&(!waitStarted||left>0)){setError("Сначала дождитесь окончания 10 минут ожидания");return;}
    lock.current=true;setBusy(true);setError("");setNotice("");
@@ -77,7 +80,7 @@ export default function OrderException({orderId,status,role,onDone,disabled=fals
       const data=await response.json().catch(()=>null);
       if(!response.ok)throw Error(typeof data?.message==="string"?data.message:"Не удалось отправить. Проверьте соединение и повторите.");
       if(next==="wait"){setWaitStarted(data.waitStartedAt);setNow(Date.now());setNotice("Ожидание начато");}
-      else{setNotice(next==="issue"?"Обращение зарегистрировано":"Действие подтверждено");setAction(null);requestId.current=null;await onDone();}
+      else{setNotice(next==="issue"?"Обращение зарегистрировано":"Действие подтверждено");requestId.current=null;if(externalReviewIssue){setSubmitted(true);try{await onDone();}catch{setNotice("Обращение зарегистрировано. Ожидаем обновления статуса заказа.");}}else{setAction(null);await onDone();}}
    }catch(e){setError(e instanceof Error?e.message:"Ошибка соединения. Повторите отправку.");}
    finally{lock.current=false;setBusy(false);}
  }
@@ -87,6 +90,8 @@ export default function OrderException({orderId,status,role,onDone,disabled=fals
    try{const res=await fetch("/api/backend/orders/"+encodeURIComponent(orderId)+"/meeting",{method:"PATCH",headers:{Authorization:"Bearer "+token}});const data=await res.json().catch(()=>null);if(!res.ok)throw Error(typeof data?.message==="string"?data.message:"Не удалось подтвердить встречу");setMetAt(data.meetingConfirmedAt);setAction(null);setNotice("Встреча подтверждена. Ожидание остановлено.");}
    catch(e){setError(e instanceof Error?e.message:"Ошибка соединения");}finally{lock.current=false;setBusy(false);}
  }
+ const submitDisabled=busy||photoBusy||submitted||!reason||(commentRequired&&!comment.trim())||disabled||(noShow&&(!waitStarted||left>0))||!token;
+ function close(){if(lock.current||photoBusy||submitted)return;setAction(null);setError("");if(externalReviewIssue)onReviewIssueOpenChange?.(false);}
  if(!canCancel&&!canReplace&&!canRelease&&!canIssue&&!canWait&&!canArrivalHelp&&!canDamage&&!canQuality&&!canSafety&&status!=="arrived")return null;
  return <div className="cg-card space-y-2.5 p-3">
  <h2 className="flex items-center gap-2 text-sm font-semibold"><AlertCircle size={17} className="text-[#697174]"/> Действия с заказом</h2>
@@ -99,15 +104,20 @@ export default function OrderException({orderId,status,role,onDone,disabled=fals
  {canCancel&&<button type="button" disabled={disabled||busy} onClick={()=>open("cancel")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-red-700 disabled:opacity-50">Отменить заказ</button>}
  {canRelease&&<button type="button" disabled={disabled||busy} onClick={()=>open("release")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-red-700 disabled:opacity-50">Отказаться от заказа</button>}
  {canSafety&&<button type="button" disabled={disabled||busy} onClick={()=>open("issue","safety")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-[#137D79]">Связаться с поддержкой · безопасность</button>}{canAccess&&<button type="button" disabled={disabled||busy} onClick={()=>open("issue","access")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-[#137D79]">Клиент не предоставил доступ</button>}{canIssue&&(!canQuality)&&<button type="button" disabled={disabled||busy} onClick={()=>open("issue")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-[#137D79]">Оспорить результат</button>}{canQuality&&<button type="button" disabled={disabled||busy} onClick={()=>open("issue","quality")} className="cg-press min-h-11 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-[#137D79]">Запросить устранение недостатков</button>}{canDamage&&<button type="button" disabled={disabled||busy} onClick={()=>open("issue","damage")} className="cg-press min-h-11 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-red-700">Повреждено имущество</button>}{canArrivalHelp&&<button type="button" disabled={disabled||busy} onClick={()=>open("issue","arrival")} className="cg-press min-h-10 w-full rounded-xl border border-[#E6E7E4] text-xs font-semibold text-[#137D79]">Не удаётся подтвердить прибытие</button>}</div>}
- {action&&<div className="cg-order-enter space-y-3 rounded-xl border border-[#E6E7E4] p-3">
+ {action&&!submitted&&<div className="cg-order-enter space-y-3 rounded-xl border border-[#E6E7E4] p-3">
  <p className="text-sm font-bold">{action==="cancel"?"Отмена заказа":action==="replacement"?"Замена исполнителя":action==="release"?"Отказ от заказа":mode==="damage"?"Претензия по ущербу":mode==="quality"?"Устранение недостатков":mode==="arrival"?"Проблема с геолокацией":mode==="access"?"Доступ не предоставлен":mode==="safety"?"Срочное обращение в поддержку":status==="in_progress"?"Обращение в поддержку":"Претензия к результату"}</p>
  {simpleDecision?<p className="text-xs cg-muted">{action==="replacement"?"Подтвердите повторный поиск. Адрес, площадь и цена сохранятся.":"Исполнитель отказался. Подтвердите отмену без повторного указания причины."}</p>:<div className="space-y-1.5">{options(role,status,action,mode,!!verifiedAt).map(id=><label key={id} className="flex items-center gap-2 rounded-lg bg-[#F4F5F2] p-2 text-xs"><input type="radio" name={`reason-${orderId}`} checked={reason===id} disabled={busy} onChange={()=>{setReason(id);requestId.current=null;}} className="accent-[#137D79]"/>{reasons[id].label}</label>)}</div>}
  {!simpleDecision&&<textarea value={comment} disabled={busy} onChange={e=>{setComment(e.target.value);requestId.current=null;}} maxLength={1000} rows={3} placeholder={commentRequired?"Опишите обстоятельства (обязательно)":"Комментарий (необязательно)"} className="cg-field w-full p-2.5 text-sm"/>}
  {action==="issue"&&evidenceAllowed&&<><p className="flex items-center gap-1.5 text-xs font-semibold"><Camera size={14}/> Фото по желанию · до 3</p><PhotoReport photos={photos} required={false} maxPhotos={3} title="Фотографии к обращению" busy={photoBusy} disabled={busy||photoBusy||photos.length>=3} onAdd={files=>void addPhotos(files)} onRemove={i=>{if(!busy&&!photoBusy){setPhotos(v=>v.filter((_,j)=>j!==i));requestId.current=null;}}}/></>}
  <p className="text-[11px] leading-4 cg-muted">{mode==="damage"?"Поддержка проверит доказательства и основания возврата или возмещения. Реальные возвраты пока не подключены.":mode==="quality"?"Поддержка согласует доработку с клинером. Повторной оплаты нет; после доработки потребуется новый фотоотчёт.":action==="issue"?"Действие передаст ситуацию на рассмотрение. Незавершённая уборка будет приостановлена до решения поддержки.":action==="release"?"Клиент сможет подтвердить замену или отменить заказ. При неявке создаётся спор.":"Действие изменит текущий статус заказа."} Денежные штрафы и выплаты не применяются автоматически.</p>
- <div className="flex gap-2"><button type="button" disabled={busy||photoBusy||!reason||(commentRequired&&!comment.trim())||disabled||(noShow&&(!waitStarted||left>0))} onClick={()=>void submit(action)} className="cg-press cg-primary flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl text-xs font-semibold disabled:opacity-50">{busy&&<LoaderCircle size={15} className="cg-loading-spin"/>} Подтвердить</button><button type="button" disabled={busy||photoBusy} onClick={()=>{setAction(null);setError("");}} className="cg-press rounded-xl border px-3 text-xs">Назад</button></div>
+ <div className="flex gap-2">{!externalReviewIssue&&<button type="button" disabled={submitDisabled} onClick={()=>void submit(action)} className="cg-press cg-primary flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl text-xs font-semibold disabled:opacity-50">{busy&&<LoaderCircle size={15} className="cg-loading-spin"/>} Подтвердить</button>}<button type="button" disabled={busy||photoBusy} onClick={close} className={`cg-press min-h-11 rounded-xl border px-3 text-xs ${externalReviewIssue?"w-full":""}`}>{externalReviewIssue?"Назад к проверке":"Назад"}</button></div>
  </div>}
+ {externalReviewIssue&&reviewIssueFooter&&createPortal(<div className="space-y-2">
+ <button type="button" disabled={submitDisabled} onClick={()=>void submit("issue")} className="cg-primary flex min-h-12 w-full items-center justify-center gap-2 rounded-[13px] px-4 text-sm font-semibold disabled:opacity-50">{busy&&<LoaderCircle size={16} className="cg-loading-spin"/>}{submitted?"Обращение отправлено":busy?"Отправляем…":"Отправить обращение"}</button>
+ <p className="text-center text-[11px] cg-muted">{submitted?"Ожидаем обновления статуса заказа.":"Обращение будет передано в поддержку."}</p>
  {error&&<p role="alert" className="text-xs text-red-700">{error}</p>}
+ </div>,reviewIssueFooter)}
+ {error&&!externalReviewIssue&&<p role="alert" className="text-xs text-red-700">{error}</p>}
  {notice&&<p role="status" className="flex items-center gap-1 text-xs text-[#137D79]"><CheckCircle2 size={14}/>{notice}</p>}
  </div>;
 }

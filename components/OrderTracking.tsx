@@ -71,6 +71,9 @@ export default function OrderTracking({ initialOrder, latitude, longitude }: {
   const {token}=useAuth();
   const [order,setOrder]=useState(initialOrder);
   const [completionBusy,setCompletionBusy]=useState(false);
+  const [reviewIssueOpen,setReviewIssueOpen]=useState(false);
+  const [reviewIssueFooter,setReviewIssueFooter]=useState<HTMLDivElement|null>(null);
+  useEffect(()=>{setReviewIssueOpen(false);},[order.id,order.status]);
   const inspectionSavingRef=useRef(false);
   const [inspectionSaving,setInspectionSaving]=useState(false);
   const [completionError,setCompletionError]=useState("");
@@ -253,7 +256,7 @@ export default function OrderTracking({ initialOrder, latitude, longitude }: {
     return ()=>{active=false;};
   },[token,order.id,progress?.cleanerId,progress?.cleaner?.name,isAccepted,reputationAttempt]);
   async function orderAction(path:string, body?:object) {
-    if(!token||completionBusy||reviewLock.current)return;
+    if(!token||completionBusy||reviewLock.current||(path==="confirm-completion"&&reviewIssueOpen))return;
     reviewLock.current=true;setCompletionBusy(true);setCompletionError("");
     try{
       const response=await fetch(`/api/backend/orders/${encodeURIComponent(order.id)}/${path}`,{
@@ -362,11 +365,14 @@ export default function OrderTracking({ initialOrder, latitude, longitude }: {
     <button type="button" onClick={()=>{if(immersive)setSheetPosition(value=>value==="expanded"?"normal":"expanded");else if(hasCoordinates)setDetailMapOpen(open=>!open);}} disabled={!hasCoordinates} aria-label={immersive?"Изменить размер панели":"Показать или скрыть карту"} className="cg-icon-button disabled:opacity-30">{immersive?<ChevronsUpDown size={19}/>:<MapPin size={19}/>}</button>
   </div>;
   const errors=<>{completionError&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-700">{completionError}</p>}{networkError&&<p role="status" className="text-xs text-amber-700">Нет связи с сервером. Показываем последний подтверждённый статус.</p>}</>;
-  const exceptionPanel=<OrderException key={order.id+":"+order.status} orderId={order.id} status={order.status} role="client" disabled={completionBusy} onDone={async()=>{if(!token)return;const response=await fetch(`/api/backend/orders/${encodeURIComponent(order.id)}`,{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});if(response.ok){setProgress(null);setOrder(await response.json() as Order);}}}/>;
+  const exceptionPanel=<OrderException key={order.id+":"+order.status} orderId={order.id} status={order.status} role="client" disabled={completionBusy} reviewIssueFooter={reviewIssueFooter} onReviewIssueOpenChange={setReviewIssueOpen} onDone={async()=>{if(!token)return;const response=await fetch(`/api/backend/orders/${encodeURIComponent(order.id)}`,{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});if(response.ok){setProgress(null);setOrder(await response.json() as Order);}}}/>;
   const footer=order.status==="pending_confirmation"?<div className="space-y-2">
+    <div ref={setReviewIssueFooter} hidden={!reviewIssueOpen}/>
+    {!reviewIssueOpen&&<>
     <button type="button" disabled={completionBusy} onClick={()=>void orderAction("confirm-completion")} className="cg-primary min-h-12 w-full rounded-[13px] px-4 text-sm font-semibold disabled:opacity-50">{completionBusy?"Сохраняем…":"Подтвердить уборку"}</button>
     <p className="text-center text-[11px] cg-muted">Если результат не устраивает, запросите доработку или сообщите об ущербе выше.</p>
     {completionError&&<p role="alert" className="text-xs text-red-700">{completionError}</p>}
+    </>}
   </div>:<Link href="/client/orders" className="cg-primary flex min-h-12 items-center justify-center rounded-[13px] px-4 text-sm font-semibold">Мои заказы</Link>;
 
   if(immersive)return <section className="fixed inset-0 z-[1000] overflow-hidden bg-[#F7F7F5] text-[#15191D] cleango-map-viewport">
