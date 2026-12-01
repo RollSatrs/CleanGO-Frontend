@@ -12,6 +12,8 @@ function permitted(path: string, method: string): boolean {
   if (method === "PATCH" && /^orders\/cleaner\/reclean-requests\/[0-9a-f-]{36}$/i.test(path)) return true;
   if (method === "POST" && /^orders\/[0-9a-f-]{36}\/(?:review|review-report|exception|damage-case)$/i.test(path)) return true;
   if (method === "GET" && path === "support/mine") return true;
+  if (method === "GET" && path === "admin/phone/access") return true;
+  if (method === "POST" && ["admin/phone/inspect","admin/phone/approve"].includes(path)) return true;
   if (["GET","POST"].includes(method) && /^support\/cases\/[0-9a-f-]{36}\/messages$/i.test(path)) return true;
 
   return false;
