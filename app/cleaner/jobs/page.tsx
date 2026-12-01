@@ -12,7 +12,7 @@ import OrderException from "@/components/OrderException";
 import PhotoReport from "@/components/PhotoReport";
 import { MapPin, Phone, ChevronRight, CalendarDays, ArrowLeft, RefreshCw, Camera } from "lucide-react";
 
-type AssignedJob = { id: string; status: string; cleaningType: string; area: number; price: number | null; address: string; latitude: string | number | null; longitude: string | number | null; createdAt: string; clientFirstName: string | null; clientLastName: string | null; clientPhone: string | null; inspectionMethod?:"personal"|"photos" };
+type AssignedJob = { simulationAllowed?:boolean; id: string; status: string; cleaningType: string; area: number; price: number | null; address: string; latitude: string | number | null; longitude: string | number | null; createdAt: string; clientFirstName: string | null; clientLastName: string | null; clientPhone: string | null; inspectionMethod?:"personal"|"photos" };
 
 type Offer = {
   offerId: string;
@@ -55,6 +55,7 @@ export default function CleanerJobs() {
   const photoLock=useRef(false);
   const [arrivalFix,setArrivalFix]=useState<{orderId:string;position:ArrivalPosition}|null>(null);
   const [arrivalChecking,setArrivalChecking]=useState(false);
+  const [simulation,setSimulation]=useState<{orderId:string;distance:number}|null>(null);
   const [clock,setClock]=useState(0);
   const [travelMode,setTravelMode]=useState<"car"|"walking"|"transit">("car");
   const lastSent=useRef(0);
@@ -223,7 +224,8 @@ export default function CleanerJobs() {
   }
   async function transition(orderId: string, action: "en-route" | "arrived" | "start" | "complete") {
     if (!token || busyId) return;
-    if(action==="arrived"&&(!arrivalFix||arrivalFix.orderId!==orderId||Date.now()-arrivalFix.position.capturedAt>30000)){setError("Сначала подтвердите местоположение рядом с адресом.");return;}
+    const testDistance=jobs.find(j=>j.id===orderId)?.simulationAllowed&&simulation?.orderId===orderId?simulation.distance:null;
+    if(action==="arrived"&&(testDistance!==null?testDistance+15>150:(!arrivalFix||arrivalFix.orderId!==orderId||Date.now()-arrivalFix.position.capturedAt>30000))){setError("Сначала подтвердите местоположение рядом с адресом.");return;}
     if (action === "complete") {
       if((photoFiles[orderId]?.length??0)<3){setError("Загрузите 3–5 фотографий результата уборки.");return;}
       if(!window.confirm("Отправить результат клиенту? Вы сможете уйти, не ожидая подтверждения в приложении."))return;
@@ -243,23 +245,24 @@ export default function CleanerJobs() {
       }
       const response = await fetch(`${API_URL}/orders/${encodeURIComponent(orderId)}/${action}`, {
         method: "PATCH", headers: { Authorization: `Bearer ${token}`, ...(departure||action==="complete"||action==="arrived"?{"Content-Type":"application/json"}:{}) },
-        ...(departure?{body:JSON.stringify(departure)}:action==="arrived"?{body:JSON.stringify(arrivalFix?.position)}:action==="complete"?{body:JSON.stringify({photos:photoFiles[orderId]??[]})}:{}),
+        ...(departure?{body:JSON.stringify(departure)}:action==="arrived"?{body:JSON.stringify(testDistance!==null?{simulationDistanceMeters:testDistance}:arrivalFix?.position)}:action==="complete"?{body:JSON.stringify({photos:photoFiles[orderId]??[]})}:{}),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         throw new Error(typeof body?.message === "string" ? body.message : "Не удалось обновить заказ");
       }
-      if(action==="arrived")setArrivalFix(null);
+      if(action==="arrived"){setArrivalFix(null);setSimulation(null);}
       if(action==="complete"){setPhotoFiles(old=>{const next={...old};delete next[orderId];return next;});setSelectedJobId(null);setTab("history");}
-      setMessage(({ "en-route":"Вы отметили, что направляетесь к клиенту.", arrived:"Прибытие подтверждено.", start:"Уборка начата.", complete:"Результат передан клиенту. Можно уходить: подтверждение он сделает в приложении." })[action]);
+      setMessage(({ "en-route":"Вы отметили, что направляетесь к клиенту.", arrived:testDistance!==null?"Тестовое прибытие подтверждено.":"Прибытие подтверждено.", start:"Уборка начата.", complete:"Результат передан клиенту. Можно уходить: подтверждение он сделает в приложении." })[action]);
       await load(true);
     } catch (err) { setError(err instanceof Error ? err.message : "Ошибка соединения"); }
     finally { setBusyId(null); }
   }
 
   const selectedJob=jobs.find(job=>job.id===selectedJobId);
-  const arrivalReady=!!(selectedJob&&arrivalFix?.orderId===selectedJob.id&&clock-arrivalFix.position.capturedAt<=30000);
-  useEffect(()=>{if(!selectedJob||selectedJob.status!=="en_route")setArrivalFix(null);},[selectedJob?.id,selectedJob?.status]);
+  const testActive=!!(selectedJob?.simulationAllowed&&simulation?.orderId===selectedJob.id);
+  const arrivalReady=testActive?simulation!.distance+15<=150:!!(selectedJob&&arrivalFix?.orderId===selectedJob.id&&clock-arrivalFix.position.capturedAt<=30000);
+  useEffect(()=>{if(!selectedJob||selectedJob.status!=="en_route")setArrivalFix(null);if(!selectedJob||selectedJob.status!=="en_route"||!selectedJob.simulationAllowed)setSimulation(null);},[selectedJob?.id,selectedJob?.status,selectedJob?.simulationAllowed]);
   return (
     <AppPageShell role="cleaner" eyebrow="Для исполнителя" title={selectedJob?"Детали заказа":"Заказы"} detailHeader={selectedJob?<div className="flex items-center justify-between gap-2"><button type="button" aria-label="К заказам" onClick={()=>{setSelectedJobId(null);setTab("jobs");}} className="cg-icon-button"><ArrowLeft size={20}/></button><h1 className="min-w-0 truncate text-sm font-bold">Заказ №{selectedJob.id.slice(0,8).toUpperCase()}</h1><button type="button" aria-label="Обновить заказ" aria-busy={refreshing} disabled={refreshing} onClick={()=>void refresh()} className="cg-icon-button cg-press disabled:opacity-60"><RefreshCw size={17} className={refreshing?"cg-loading-spin":""}/></button></div>:undefined} footer={selectedJob?<button type="button" disabled={busyId !== null || photoBusy!==null || (selectedJob.status==="en_route"&&!arrivalReady) || (selectedJob.status==="in_progress" && (photoFiles[selectedJob.id]?.length??0)<3)}
             onClick={() => void transition(selectedJob.id, selectedJob.status === "accepted" ? "en-route" : selectedJob.status === "en_route" ? "arrived" : selectedJob.status === "arrived" ? "start" : "complete")}
@@ -329,7 +332,8 @@ export default function CleanerJobs() {
             {photoErrors[job.id]&&<p className="mt-2 text-xs text-red-700" role="alert">{photoErrors[job.id]}</p>}
             <p className="mt-2 text-[11px] leading-4 cg-muted">Снимайте результат уборки, не включайте в кадр людей и личные документы.</p>
           </AppCard></>}
-          {job.status==="en_route"&&<AppCard><p className="text-sm font-semibold">Подтверждение прибытия</p><p className="mt-1 text-xs cg-muted">Кнопка «Я прибыл» доступна только рядом с адресом при точной геопозиции.</p><button type="button" onClick={()=>void checkPosition(job.id)} disabled={arrivalChecking||!!busyId} className="cg-press cg-primary mt-3 min-h-11 w-full rounded-xl text-xs font-semibold disabled:opacity-50">{arrivalChecking?"Проверяем…":arrivalReady?"Проверить повторно":"Проверить местоположение"}</button></AppCard>}
+          {job.status==="en_route"&&job.simulationAllowed&&<AppCard><div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold">Тестовый режим · прибытие</p><button type="button" disabled={!!busyId} onClick={()=>{setArrivalFix(null);setSimulation(testActive?null:{orderId:job.id,distance:1000});}} className="cg-press rounded-lg border px-3 py-2 text-xs font-semibold">{testActive?"Выключить":"Включить"}</button></div><p className="mt-2 text-xs cg-muted">Только для тестового заказа владельца. Реальная геопозиция не меняется.</p>{testActive&&<div className="mt-3 space-y-3"><div className="flex items-center justify-between"><label htmlFor="qa-arrival-distance" className="text-xs font-semibold">Расстояние до адреса</label><strong className="text-xl tabular-nums">{simulation!.distance} м</strong></div><input id="qa-arrival-distance" type="range" min={0} max={1000} step={5} value={simulation!.distance} disabled={!!busyId} onChange={e=>setSimulation({orderId:job.id,distance:Number(e.target.value)})} className="w-full accent-[#137D79]"/><div className="flex justify-between text-[11px] cg-muted"><span>0 м · у клиента</span><span>1000 м · далеко</span></div><p className={"rounded-xl p-3 text-xs "+(arrivalReady?"bg-emerald-50 text-emerald-800":"bg-amber-50 text-amber-900")}>{arrivalReady?"Можно нажать «Я прибыл»":"Приблизьтесь к адресу (не более 135 м с учётом тестовой погрешности 15 м)."}</p><button type="button" disabled={!!busyId} onClick={()=>setSimulation({orderId:job.id,distance:0})} className="cg-press w-full rounded-xl border p-3 text-xs font-semibold">Переместиться к адресу</button></div>}</AppCard>}
+          {job.status==="en_route"&&!testActive&&<AppCard><p className="text-sm font-semibold">Подтверждение прибытия</p><p className="mt-1 text-xs cg-muted">Кнопка «Я прибыл» доступна только рядом с адресом при точной геопозиции.</p><button type="button" onClick={()=>void checkPosition(job.id)} disabled={arrivalChecking||!!busyId} className="cg-press cg-primary mt-3 min-h-11 w-full rounded-xl text-xs font-semibold disabled:opacity-50">{arrivalChecking?"Проверяем…":arrivalReady?"Проверить повторно":"Проверить местоположение"}</button></AppCard>}
           <OrderException key={job.id+":"+job.status} orderId={job.id} status={job.status} role="cleaner" disabled={!!busyId||!!photoBusy} onDone={async()=>{setSharingOrderId(null);setSelectedJobId(null);setTab("history");await load(true);}}/>
         </div>)}
       </section>}

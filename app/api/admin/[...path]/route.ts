@@ -4,7 +4,7 @@ const uuid="[0-9a-f-]{36}";
 function allowed(path:string,method:string){
  if(method==="POST")return ["session/start","session/verify","session/logout"].includes(path);
  if(method==="GET")return ["session/me","dashboard","orders","users","reviews","cases"].includes(path)||new RegExp("^(orders|users|cases)/"+uuid+"$","i").test(path)||new RegExp("^users/"+uuid+"/avatar$","i").test(path)||new RegExp("^orders/"+uuid+"/photos/[0-9]{1,2}$","i").test(path);
- return method==="PATCH"&&new RegExp("^cases/"+uuid+"$","i").test(path);
+ return method==="PATCH"&&(new RegExp("^cases/"+uuid+"$","i").test(path)||new RegExp("^orders/"+uuid+"/arrival-test$","i").test(path));
 }
 function json(data:unknown,status=200){return NextResponse.json(data,{status,headers:{"Cache-Control":"no-store"}});}
 async function forward(req:NextRequest,ctx:{params:Promise<{path:string[]}>}){
