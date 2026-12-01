@@ -11,7 +11,7 @@ import OrderException from "@/components/OrderException";
 import PhotoReport from "@/components/PhotoReport";
 
 type Order = {
-  id: string; status: string; address: string; area: number;
+  id: string; status: string; address: string; area: number; recleanPending?:boolean;
   cleaningType: "regular" | "general" | "renovation";
   price: number | null; latitude?: string | number | null; longitude?: string | number | null;
   inspectionMethod?: "personal"|"photos"; completionPhotos?: string[]|null;
@@ -271,7 +271,7 @@ export default function OrderTracking({ initialOrder, latitude, longitude }: {
   }
   const title=order.status==="replacement_pending"?"Нужна замена клинера":isPending?"Ищем клинера":order.status==="en_route"?"Клинер направляется к вам":order.status==="arrived"?"Клинер прибыл":order.status==="in_progress"?"Уборка выполняется":order.status==="pending_confirmation"?"Подтвердите уборку":order.status==="disputed"?"Обращение в поддержку":order.status==="completed"?"Уборка завершена":isAccepted?"Клинер найден":order.status==="cancelled"?"Заказ отменён":order.status==="unassigned"?"Клинер не найден":"Поиск завершён";
   const searchStage=isPending?(progress===null?"Подбираем исполнителей":progress.awaiting>0?"Ожидаем подтверждения клинера":progress.sent>0?"Продолжаем поиск исполнителя":"Подбираем исполнителей"):"";
-  const subtitle=order.status==="replacement_pending"?"Исполнитель отказался или не подтвердил выезд вовремя. Найдите другого клинера либо отмените заказ бесплатно.":isPending?"Подбираем исполнителя и ожидаем ответа":order.status==="accepted"?"Исполнитель подтвердил заказ. Ожидаем начала поездки.":order.status==="en_route"?(progress?.tripLocation?"Исполнитель направляется по адресу.":"Исполнитель в пути, геопозиция пока недоступна."):order.status==="arrived"?"Исполнитель отметил прибытие по адресу.":order.status==="in_progress"?"Исполнитель начал уборку.":order.status==="pending_confirmation"?"Клинер завершил работу. Подтвердите результат или запросите устранение недостатков.":order.status==="disputed"?"Заказ ожидает рассмотрения поддержкой.":order.status==="completed"?"Вы подтвердили выполнение уборки.":order.status==="unassigned"?"Поиск завершился без подходящего исполнителя. Можно оформить новый заказ.":"Статус подтверждён сервером CleanGo";
+  const subtitle=order.status==="replacement_pending"?"Исполнитель отказался или не подтвердил выезд вовремя. Найдите другого клинера либо отмените заказ бесплатно.":isPending?"Подбираем исполнителя и ожидаем ответа":order.status==="accepted"?"Исполнитель подтвердил заказ. Ожидаем начала поездки.":order.status==="en_route"?(progress?.tripLocation?"Исполнитель направляется по адресу.":"Исполнитель в пути, геопозиция пока недоступна."):order.status==="arrived"?"Исполнитель отметил прибытие по адресу.":order.status==="in_progress"?"Исполнитель начал уборку.":order.status==="pending_confirmation"?"Клинер завершил работу. Подтвердите результат или запросите устранение недостатков.":order.status==="disputed"?(order.recleanPending?"Повторная уборка согласована поддержкой. Ожидаем, когда клинер сможет принять её.":"Заказ ожидает рассмотрения поддержкой."):order.status==="completed"?"Вы подтвердили выполнение уборки.":order.status==="unassigned"?"Поиск завершился без подходящего исполнителя. Можно оформить новый заказ.":"Статус подтверждён сервером CleanGo";
   const stages=["Назначен","В пути","Уборка","Проверка","Готово"];
   const stageIndex=({accepted:0,en_route:1,arrived:2,in_progress:2,pending_confirmation:3,completed:4} as Record<string,number>)[order.status];
   const statusCard=<div className="flex items-center gap-3 py-1">
@@ -428,7 +428,7 @@ export default function OrderTracking({ initialOrder, latitude, longitude }: {
       </div>}
 
               {!collapsed&&["completed","disputed"].includes(order.status)&&!!order.completionPhotos?.length&&<div className="cg-card p-3.5"><p className="mb-2 text-sm font-semibold">Фотоотчёт уборки</p><PhotoReport photos={order.completionPhotos}/></div>}
-      {!collapsed&&order.status==="disputed"&&<p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Обращение зарегистрировано. Поддержка должна рассмотреть заказ; автоматической выплаты нет.</p>}
+      {!collapsed&&order.status==="disputed"&&<p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{order.recleanPending?"Ожидаем подтверждения повторной уборки. Стоимость заказа не изменится.":"Обращение зарегистрировано. Поддержка должна рассмотреть заказ; автоматической выплаты нет."}</p>}
 
         {summary}
         {order.status==="completed"&&<Link href={`/order?service=${encodeURIComponent(order.cleaningType)}&repeat=${encodeURIComponent(order.id)}`} className="cg-card block p-3 text-center text-sm font-semibold text-[#137D79]">Повторить заказ</Link>}

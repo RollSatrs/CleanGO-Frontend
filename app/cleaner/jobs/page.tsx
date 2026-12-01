@@ -37,6 +37,7 @@ export default function CleanerJobs() {
   const { user, token, status } = useAuth();
   const [offers, setOffers] = useState<Offer[]>([]);
   const [jobs, setJobs] = useState<AssignedJob[]>([]);
+  const [recleanRequests,setRecleanRequests]=useState<{id:string;orderId:string;area:number;comment:string|null}[]>([]);
   const [selectedJobId,setSelectedJobId]=useState<string|null>(null);
   const [tab,setTab]=useState<"offers"|"jobs"|"history">("offers");
   const [loading, setLoading] = useState(true);
@@ -114,6 +115,8 @@ export default function CleanerJobs() {
       if (!Array.isArray(result)) throw new Error("Неожиданный ответ сервера");
       if(version!==loadVersion.current)return;
       setOffers(result as Offer[]);
+      const requestsResponse=await fetch(`${API_URL}/orders/cleaner/reclean-requests`,{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});
+      if(requestsResponse.ok){const requests=await requestsResponse.json();if(version===loadVersion.current&&Array.isArray(requests))setRecleanRequests(requests);}
       const jobsResponse = await fetch(`${API_URL}/orders/cleaner/jobs`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
       if (!jobsResponse.ok) throw new Error("Не удалось загрузить назначенные заказы");
       const assigned: unknown = await jobsResponse.json();
@@ -259,6 +262,15 @@ export default function CleanerJobs() {
     finally { setBusyId(null); }
   }
 
+  async function answerReclean(id:string,orderId:string,accept:boolean){
+    if(!token||busyId)return;
+    if(accept&&!window.confirm("Вы свободны и готовы выехать на повторную уборку в ближайшие 15 минут? Согласуйте время с клиентом заранее."))return;
+    if(!accept&&!window.confirm("Передать отказ поддержке?"))return;
+    setBusyId(id);setError("");setMessage("");
+    try{const res=await fetch(API_URL+"/orders/cleaner/reclean-requests/"+id,{method:"PATCH",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({accept})});const data=await res.json().catch(()=>null);if(!res.ok)throw Error(typeof data?.message==="string"?data.message:"Не удалось обработать предложение");
+      setRecleanRequests(v=>v.filter(x=>x.id!==id));setMessage(accept?"Повторная уборка принята. Подтвердите выезд.":"Отказ передан поддержке.");if(accept){setTab("jobs");setSelectedJobId(orderId);}await load(true);
+    }catch(e){setError(e instanceof Error?e.message:"Ошибка соединения");}finally{setBusyId(null);}
+  }
   const selectedJob=jobs.find(job=>job.id===selectedJobId);
   const testActive=!!(selectedJob?.simulationAllowed&&simulation?.orderId===selectedJob.id);
   const arrivalReady=testActive?simulation!.distance+15<=150:!!(selectedJob&&arrivalFix?.orderId===selectedJob.id&&clock-arrivalFix.position.capturedAt<=30000);
@@ -283,6 +295,7 @@ export default function CleanerJobs() {
         <button type="button" aria-pressed={tab==="jobs"} onClick={()=>setTab("jobs")} className={`cg-press flex-1 rounded-[11px] px-3 py-2.5 text-xs font-semibold ${tab==="jobs"?"cg-primary":"bg-[#EDEEEB] text-[#51595A]"}`}>Мои заказы · {jobs.length}</button>
         <button type="button" aria-pressed={tab==="history"} onClick={()=>setTab("history")} className={`cg-press flex-1 rounded-[11px] px-2 py-2.5 text-xs font-semibold ${tab==="history"?"cg-primary":"bg-[#EDEEEB] text-[#51595A]"}`}>История</button>
       </div>}
+      {!selectedJob&&recleanRequests.length>0&&<AppCard><h2 className="text-sm font-bold">Повторные уборки · {recleanRequests.length}</h2>{recleanRequests.map(r=><div key={r.id} className="mt-3 space-y-2 rounded-xl border border-[#E6E7E4] p-3"><p className="text-xs font-semibold">Заказ №{r.orderId.slice(0,8)} · {r.area} м²</p><p className="text-xs cg-muted">{r.comment||"Исправление недостатков по решению поддержки"}</p><p className="text-xs cg-muted">{jobs.length?"Сначала завершите активный заказ.":"Примите только когда согласовали время с клиентом и готовы выехать."}</p><button type="button" disabled={!!busyId||jobs.length>0} onClick={()=>void answerReclean(r.id,r.orderId,true)} className="cg-primary min-h-11 w-full rounded-xl text-xs font-semibold disabled:opacity-50">Принять повторную уборку</button><button type="button" disabled={!!busyId} onClick={()=>void answerReclean(r.id,r.orderId,false)} className="cg-press w-full rounded-xl border p-2 text-xs">Не могу выполнить</button></div>)}</AppCard>}
       {!selectedJob&&tab==="history"&&<CleanerHistory/>}
       {!loading && !selectedJob && user?.role === "cleaner" && user.phoneVerifiedAt && tab!=="history" && (tab==="offers"?offers.length===0:jobs.length===0) && !error && (
         <AppCard className="py-8 text-center">
