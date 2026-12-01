@@ -443,6 +443,7 @@ export default function OrderTracking({ initialOrder, latitude, longitude }: {
         {inspectionCard}
         {progressCard}
         {exceptionPanel}
+        <Link href="/support" className="cg-card block p-3 text-center text-sm font-semibold text-[#137D79]">Мои обращения · переписка с поддержкой</Link>
         {hasCoordinates&&<div ref={detailMapRef} className="cg-card overflow-hidden"><button type="button" onClick={()=>setDetailMapOpen(open=>!open)} aria-expanded={detailMapOpen} className="flex w-full items-center gap-2.5 p-3 text-left"><span className="cg-soft grid h-9 w-9 shrink-0 place-items-center rounded-full"><MapPin size={18}/></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold">Адрес на карте</span><span className="mt-0.5 block truncate text-xs cg-muted">{order.address}</span></span><ChevronDown size={17} className={detailMapOpen?"rotate-180":""}/></button>{detailMapOpen&&<div className="relative mx-2 mb-2 h-40 overflow-hidden rounded-xl">{mapContent}</div>}</div>}
         {errors}
       </div>

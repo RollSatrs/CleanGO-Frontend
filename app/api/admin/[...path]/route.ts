@@ -2,7 +2,8 @@ import {NextRequest,NextResponse} from "next/server";
 const COOKIE="cleango_admin_session";
 const uuid="[0-9a-f-]{36}";
 function allowed(path:string,method:string){
- if(method==="POST")return ["session/start","session/verify","session/logout"].includes(path);
+ if(method==="POST")return ["session/start","session/verify","session/logout"].includes(path)||new RegExp("^cases/"+uuid+"/messages$","i").test(path);
+ if(method==="GET"&&new RegExp("^cases/"+uuid+"/messages$","i").test(path))return true;
  if(method==="GET")return ["session/me","dashboard","orders","users","reviews","cases"].includes(path)||new RegExp("^(orders|users|cases)/"+uuid+"$","i").test(path)||new RegExp("^users/"+uuid+"/avatar$","i").test(path)||new RegExp("^orders/"+uuid+"/photos/[0-9]{1,2}$","i").test(path);
  return method==="PATCH"&&(new RegExp("^cases/"+uuid+"$","i").test(path)||new RegExp("^orders/"+uuid+"/arrival-test$","i").test(path));
 }
@@ -21,7 +22,7 @@ async function forward(req:NextRequest,ctx:{params:Promise<{path:string[]}>}){
  const url=new URL(base+"/admin/"+path);url.search=req.nextUrl.search;
  try{
    const body=req.method==="GET"?undefined:await req.text();
-   if(body&&body.length>10000)return json({message:"Запрос слишком большой"},413);
+   if(body&&body.length>(path.endsWith("/messages")?1500000:10000))return json({message:"Запрос слишком большой"},413);
    const upstream=await fetch(url,{method:req.method,headers,body,cache:"no-store",redirect:"error",signal:AbortSignal.timeout(20000)});
    const data=await upstream.json().catch(()=>({message:"Ошибка backend"}));
    if(path==="session/verify"&&upstream.ok){
