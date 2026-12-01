@@ -7,8 +7,10 @@ import PhotoReport from "@/components/PhotoReport";
 type Message={id?:string;role:string;body:string|null;photos?:string[]|null;createdAt:string};
 type Thread={id:string;status:string;shared:boolean;initial:Message;response:string|null;messages:Message[];truncated:boolean};
 const names:Record<string,string>={client:"Клиент",cleaner:"Клинер",admin:"Поддержка"};
-export default function SupportConversation({caseId,admin=false,onSent}:{caseId:string;admin?:boolean;onSent?:()=>void}){
- const {token,user}=useAuth();
+type Props={caseId:string;admin?:boolean;onSent?:()=>void};
+export default function SupportConversation(props:Props){return props.admin?<Conversation {...props} token={null} myRole="admin"/>:<UserConversation {...props}/>;}
+function UserConversation(props:Props){const {token,user}=useAuth();return <Conversation {...props} token={token} myRole={user?.role??""}/>;}
+function Conversation({caseId,admin=false,onSent,token,myRole}:Props&{token:string|null;myRole:string}){
  const [thread,setThread]=useState<Thread|null>(null),[body,setBody]=useState(""),[photos,setPhotos]=useState<string[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(false),[photoBusy,setPhotoBusy]=useState(false);
  const locked=useRef(false),generation=useRef(0),input=useRef<HTMLInputElement>(null);
  const url=(admin?"/api/admin/cases/":"/api/backend/support/cases/")+encodeURIComponent(caseId)+"/messages";
@@ -19,7 +21,6 @@ export default function SupportConversation({caseId,admin=false,onSent}:{caseId:
  },[url,admin,token]);
  async function add(files:File[]){if(photoBusy||locked.current)return;setPhotoBusy(true);setError("");try{if(files.length>3-photos.length)throw Error("Не более 3 фото");const next=await Promise.all(files.map(compressEvidencePhoto));setPhotos(p=>[...p,...next]);}catch(e){setError(e instanceof Error?e.message:"Ошибка фотографии");}finally{setPhotoBusy(false);}}
  async function send(){if(locked.current||photoBusy||(!body.trim()&&!photos.length)||thread?.status==="resolved")return;locked.current=true;++generation.current;setBusy(true);setError("");try{const r=await fetch(url,{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({body,photos})});const data=await r.json();if(!r.ok)throw Error(typeof data?.message==="string"?data.message:"Не удалось отправить сообщение");setThread(data);setBody("");setPhotos([]);onSent?.();}catch(e){setError(e instanceof Error?e.message:"Ошибка отправки");}finally{locked.current=false;setBusy(false);}}
- const myRole=admin?"admin":user?.role;
  const messages=thread?[...(thread.initial.body||thread.initial.photos?.length?[thread.initial]:[]),...(!thread.messages.length&&thread.response?[{role:"admin",body:thread.response,createdAt:""}]:[]),...thread.messages]:[];
  return <div className="space-y-3" style={{marginTop:12}}>
  <div className="flex items-center gap-2 text-sm font-semibold">{thread?.shared?<Users size={16}/>:<Lock size={16}/>} {thread?.shared?"Клиент · Клинер · Поддержка":"Конфиденциальная переписка"}</div>

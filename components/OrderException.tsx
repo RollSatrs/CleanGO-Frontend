@@ -36,7 +36,7 @@ export async function compressEvidencePhoto(file:File):Promise<string>{
  throw Error("Фото слишком большое");
  }finally{URL.revokeObjectURL(url);}
 }
-export default function OrderException({orderId,status,role,onDone,disabled=false,reviewIssueFooter,onReviewIssueOpenChange}:{orderId:string;status:string;role:"client"|"cleaner";onDone:()=>void|Promise<void>;disabled?:boolean;reviewIssueFooter?:HTMLElement|null;onReviewIssueOpenChange?:(open:boolean)=>void}){
+export default function OrderException({orderId,status,role,onDone,disabled=false,reviewIssueFooter,onReviewIssueOpenChange}:{orderId:string;status:string;role:"client"|"cleaner";onDone:(resultStatus?:string)=>void|Promise<void>;disabled?:boolean;reviewIssueFooter?:HTMLElement|null;onReviewIssueOpenChange?:(open:boolean)=>void}){
  const {token}=useAuth();
  const [action,setAction]=useState<Action|null>(null),[reason,setReason]=useState(""),[comment,setComment]=useState(""),[photos,setPhotos]=useState<string[]>([]);
  const [submitted,setSubmitted]=useState(false);
@@ -84,7 +84,7 @@ export default function OrderException({orderId,status,role,onDone,disabled=fals
       const data=await response.json().catch(()=>null);
       if(!response.ok)throw Error(typeof data?.message==="string"?data.message:"Не удалось отправить. Проверьте соединение и повторите.");
       if(next==="wait"){setWaitStarted(data.waitStartedAt);setNow(Date.now());setNotice("Ожидание начато");}
-      else{setNotice(next==="issue"?"Обращение зарегистрировано":"Действие подтверждено");requestId.current=null;if(externalReviewIssue){setSubmitted(true);try{await onDone();}catch{setNotice("Обращение зарегистрировано. Ожидаем обновления статуса заказа.");}}else{setAction(null);await onDone();}}
+      else{setNotice(next==="issue"?"Обращение зарегистрировано":"Действие подтверждено");requestId.current=null;if(externalReviewIssue){setSubmitted(true);try{await onDone(data?.status);}catch{setNotice("Обращение зарегистрировано. Ожидаем обновления статуса заказа.");}}else{setAction(null);await onDone(data?.status);}}
    }catch(e){setError(e instanceof Error?e.message:"Ошибка соединения. Повторите отправку.");}
    finally{lock.current=false;setBusy(false);}
  }
