@@ -168,3 +168,30 @@
 @media(prefers-reduced-motion:reduce){.cga-shell *,.cga-shell *::before,.cga-shell *::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 .cga-period-select{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:11px;color:var(--a-muted)}.cga-period-select select{padding:6px 10px;background:var(--a-panel);color:var(--a-text);border:1px solid var(--a-glass-edge);border-radius:7px}.cga-report-photo{text-align:left;width:100%;padding:0}.cga-lightbox{position:fixed;inset:0;margin:auto;padding:12px;border:1px solid var(--a-glass-edge);border-radius:12px;background:var(--a-bg);max-width:94vw;max-height:94dvh;width:max-content;overflow:auto;color:var(--a-text)}.cga-lightbox[open]{animation:cga-photo-in .18s ease}.cga-lightbox::backdrop{background:#000c}.cga-lightbox>.cga-icon{position:sticky;top:0;display:flex;margin:0 0 10px auto}.cga-lightbox>img{display:block;max-width:88vw;max-height:80dvh;object-fit:contain;border-radius:8px}@keyframes cga-photo-in{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}@media(max-width:700px){.cga-period-select{margin-left:0;padding:5px 0}.cga-lightbox{padding:8px}}
+
+/* Compact sign-in. Does not change the admin workspace or pairing flow. */
+.cga-login.cga-login-modern{background:#111716;display:flex;align-items:center;justify-content:center;padding:24px 16px;min-height:100dvh;background-attachment:scroll}
+.cga-login-modern .cga-login-wrap{width:min(100%,400px);margin:auto;display:grid;gap:16px}
+.cga-login-modern .cga-login-card{width:100%;padding:26px 28px 22px;border:1px solid #303b38;border-radius:16px;background:#1b2221;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.cga-login-modern .cga-login-heading{margin:20px 0 18px;text-align:center}
+.cga-login-modern h1{font-size:24px;font-weight:750;letter-spacing:-.7px;line-height:1.25}
+.cga-login-modern .cga-login-heading p{margin:5px 0 0;color:#99a8a4;font-size:12px;line-height:1.5}
+.cga-login-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:10px;background:#111817;margin-bottom:20px}
+.cga-login-tabs button{border:0;background:transparent;color:#99a8a4;border-radius:7px;font-size:13px;font-weight:600;min-height:37px;padding:6px}
+.cga-login-tabs button[aria-pressed=true]{color:#eff7f4;background:#303c38}
+.cga-qr-compact{display:grid;gap:12px}
+.cga-qr-square{width:204px;height:204px;max-width:100%;aspect-ratio:1;margin:0 auto;border-radius:12px;background:white;overflow:hidden;display:grid;place-items:center}
+.cga-qr-square img{width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
+.cga-qr-placeholder{color:#52635d;display:grid;justify-items:center;gap:8px;padding:12px;text-align:center;font-size:12px}
+.cga-qr-help{display:grid;gap:3px;text-align:center;font-size:13px;line-height:1.4}
+.cga-qr-help strong{font-weight:650;color:#eef2f1}.cga-qr-help span{font-size:12px;color:#99a8a4}
+.cga-qr-verify{display:flex;align-items:center;justify-content:center;gap:12px;font-size:12px;color:#99a8a4}
+.cga-qr-verify strong{font-size:20px;letter-spacing:1px;font-variant-numeric:tabular-nums;color:#eef2f1;font-weight:700}
+.cga-qr-progress{height:3px;border-radius:4px;overflow:hidden;background:#34413d}.cga-qr-progress div{height:100%;background:#83cdbb;transition:width .35s linear;border-radius:4px}
+.cga-qr-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;color:#99a8a4;font-size:11px;font-variant-numeric:tabular-nums}
+.cga-qr-controls button{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;border:0;background:transparent;color:#9ddcca;font-size:12px;font-weight:650;padding:6px 0 6px 6px}
+.cga-login-modern .cga-login-key{gap:10px;padding:4px 0 8px}.cga-login-modern .cga-login-key input{background:#222c29;border-color:#34413d;border-radius:8px;height:44px}.cga-login-modern .cga-login-key button[type=submit]{background:#98d6c6;border:0;box-shadow:none;color:#122e27;min-height:44px}.cga-login-key small{text-align:center;color:#99a8a4;font-size:11px;line-height:1.5}
+.cga-login-footer{margin-top:17px;padding-top:15px;border-top:1px solid #303b38;text-align:center;color:#81918d;font-size:11px}
+.cga-login-copyright{text-align:center;color:#788983;font-size:11px}.cga-login-modern .cga-error{margin:0;font-size:12px}
+@media(max-height:720px){.cga-login.cga-login-modern{padding:14px}.cga-login-modern .cga-login-card{padding:20px 24px 16px}.cga-login-modern .cga-login-heading{margin:14px 0}.cga-login-tabs{margin-bottom:14px}.cga-qr-square{width:180px;height:180px}.cga-qr-compact{gap:9px}.cga-login-footer{margin-top:12px;padding-top:11px}.cga-login-modern .cga-login-wrap{gap:10px}}
+@media(max-width:380px){.cga-login-modern .cga-login-card{padding:20px}.cga-login-modern h1{font-size:22px}.cga-qr-controls{font-size:10px}}

@@ -44,9 +44,23 @@ async function api<T>(path:string,init?:RequestInit):Promise<T>{
  const d=await r.json().catch(()=>null);if(!r.ok){if(r.status===401&&path!=="session/start"&&path!=="session/verify")window.dispatchEvent(new Event("cleango-admin-expired"));throw new Error(typeof d?.message==="string"?d.message:"Ошибка сервера");}return d as T;
 }
 function Login({onLogin}:{onLogin:(owner:Owner)=>void}){
- const [key,setKey]=useState(""),[code,setCode]=useState(""),[challenge,setChallenge]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
- async function submit(e:FormEvent){e.preventDefault();setBusy(true);setError("");try{if(!challenge){const d=await api<{challengeId:string}>("session/start",{method:"POST",body:JSON.stringify({key:key.trim()})});setChallenge(d.challengeId);setKey("");}else{await api("session/verify",{method:"POST",body:JSON.stringify({challengeId:challenge,code})});onLogin(await api<Owner>("session/me"));}}catch(e){setError(e instanceof Error?e.message:"Ошибка входа");}finally{setBusy(false);}}
- return <main className="cga-login"><div className="cga-login-card"><Brand/><div className="cga-login-icon"><ShieldCheck size={34}/></div><h1>{challenge?"Подтверждение входа":"Управление CleanGo"}</h1><p>{challenge?"Введите шестизначный код из личного чата с ботом CleanGo.":"Защищённый кабинет владельца платформы."}</p><form onSubmit={submit}><label>{challenge?"Код из Telegram":"Ключ доступа"}</label>{challenge?<input autoComplete="one-time-code" inputMode="numeric" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,""))} required placeholder="000000"/>:<input type="password" autoComplete="current-password" value={key} onChange={e=>setKey(e.target.value)} required placeholder="Введите ключ владельца"/>}{error&&<p role="alert" className="cga-error">{error}</p>}<button type="submit" className="cga-primary" disabled={busy}>{busy?"Проверяем…":challenge?"Войти":"Получить код"}</button>{challenge&&<button type="button" className="cga-link" onClick={()=>{setChallenge("");setCode("");setError("");}}>Начать заново</button>}</form>{!challenge&&<AdminQr onSuccess={async()=>onLogin(await api<Owner>("session/me"))}/>}<small>Доступ только для подтверждённого владельца. Сессия действует до 2 часов.</small></div></main>;
+ const [mode,setMode]=useState<"qr"|"key">("qr"),[key,setKey]=useState(""),[code,setCode]=useState(""),[challenge,setChallenge]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ function changeMode(next:"qr"|"key"){if(busy||next===mode)return;setMode(next);setKey("");setCode("");setChallenge("");setError("");}
+ async function submit(e:FormEvent){e.preventDefault();if(busy)return;setBusy(true);setError("");try{if(!challenge){const d=await api<{challengeId:string}>("session/start",{method:"POST",body:JSON.stringify({key:key.trim()})});setChallenge(d.challengeId);setKey("");}else{await api("session/verify",{method:"POST",body:JSON.stringify({challengeId:challenge,code})});onLogin(await api<Owner>("session/me"));}}catch(e){setError(e instanceof Error?e.message:"Ошибка входа");}finally{setBusy(false);}}
+ return <main className="cga-login cga-login-modern"><div className="cga-login-wrap"><div className="cga-login-card">
+ <Brand/>
+ <header className="cga-login-heading"><h1>Вход в кабинет</h1><p>Управление платформой CleanGo</p></header>
+ <div className="cga-login-tabs" role="group" aria-label="Способ входа"><button type="button" aria-pressed={mode==="qr"} disabled={busy} onClick={()=>changeMode("qr")}>QR-код</button><button type="button" aria-pressed={mode==="key"} disabled={busy} onClick={()=>changeMode("key")}>Ключ доступа</button></div>
+ {mode==="qr"?<AdminQr compact autoStart onSuccess={async()=>onLogin(await api<Owner>("session/me"))}/>:<form className="cga-login-key" onSubmit={submit}>
+ <label htmlFor="cga-login-secret">{challenge?"Код из Telegram":"Ключ доступа"}</label>
+ {challenge?<input id="cga-login-secret" autoComplete="one-time-code" inputMode="numeric" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,""))} required placeholder="000000"/>:<input id="cga-login-secret" type="password" autoComplete="current-password" value={key} onChange={e=>setKey(e.target.value)} required placeholder="Введите ключ владельца"/>}
+ {error&&<p role="alert" className="cga-error">{error}</p>}
+ <button type="submit" className="cga-primary" disabled={busy||(!challenge&&!key.trim())||(!!challenge&&code.length!==6)}>{busy?"Проверяем…":challenge?"Войти":"Получить код"}</button>
+ <small>{challenge?"Введите код из личного чата с ботом CleanGo.":"Код подтверждения поступит в Telegram."}</small>
+ {challenge&&<button type="button" disabled={busy} className="cga-link" onClick={()=>{setChallenge("");setCode("");setError("");}}>Начать заново</button>}
+ </form>}
+ <footer className="cga-login-footer">Защищённый доступ владельца</footer>
+ </div><small className="cga-login-copyright">© 2026 CleanGo</small></div></main>;
 }
 function Trend({daily}:{daily:Dashboard["daily"]}){
  const max=Math.max(1,...daily.map(d=>d.orders));const w=560,h=190;const points=daily.map((d,i)=>[34+i*(w-53)/Math.max(1,daily.length-1),h-24-(d.orders/max)*(h-44)]);
